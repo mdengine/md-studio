@@ -30,7 +30,7 @@ if str(CORE_SRC) not in sys.path:
     sys.path.insert(0, str(CORE_SRC))
 
 from md_generator.semantic.model.schema import CanonicalMetadata, SemanticChunk, SemanticDocument, SourceLocation
-from md_generator.semantic.chunkers.document import ContextualDocumentChunker
+from md_generator.semantic.chunkers.document import ContextualDocumentChunker, DocumentChunkerConfig
 from md_generator.image import DocumentImageExtractor, OCREnricher, UnifiedOCRAdapter
 from md_generator.table import MarkdownTableParser, TableData
 from md_generator.graph.extractor import extract
@@ -38,10 +38,21 @@ from md_generator.graph.reconciler import GraphReconciler
 from md_generator.graph.stores.in_memory import InMemoryGraphStore
 from md_generator.vector.stores.in_memory import InMemoryVectorStore
 from md_generator.vector.providers.mock import MockEmbeddingProvider
+from md_generator.vector.registry import EmbeddingModelRegistry
 from md_generator.vector.model import CollectionConfig, EmbeddingRecord
 from md_generator.retrieval.bm25 import BM25Index
 
-from config import ARTIFACTS_DIR, CACHE_DIR, DEFAULT_TENANT, STORAGE_DIR, UPLOAD_DIR
+from config import (
+    ARTIFACTS_DIR,
+    CACHE_DIR,
+    DEFAULT_TENANT,
+    STORAGE_DIR,
+    UPLOAD_DIR,
+    STUDIO_EMBEDDING_MODEL,
+    STUDIO_OFFLINE_MODE,
+    STUDIO_CHUNK_SIZE,
+    STUDIO_CHUNK_OVERLAP_PCT,
+)
 
 
 @dataclass
@@ -131,8 +142,16 @@ class DocumentService:
         # tenant_id -> document_id -> List[TableData]
         self._tables: Dict[str, Dict[str, List[TableData]]] = {}
 
-        # Shared backend components
-        self.chunker = ContextualDocumentChunker()
+        # Shared backend components configured from environment
+        chunker_cfg = DocumentChunkerConfig(
+            chunk_size=STUDIO_CHUNK_SIZE,
+            overlap_pct=STUDIO_CHUNK_OVERLAP_PCT,
+            enable_parent_child=True,
+            enable_table_extraction=True,
+            enable_image_ocr_extraction=True,
+            preserve_sentences=True,
+        )
+        self.chunker = ContextualDocumentChunker(config=chunker_cfg)
         self.ocr_adapter = UnifiedOCRAdapter()
         self.enricher = OCREnricher(ocr_adapter=self.ocr_adapter, base_asset_dir=UPLOAD_DIR)
         self.graph_store = InMemoryGraphStore()
@@ -141,7 +160,15 @@ class DocumentService:
         # Retrieval components per tenant
         self.vector_stores: Dict[str, InMemoryVectorStore] = {}
         self.bm25_indices: Dict[str, BM25Index] = {}
-        self.embedding_provider = MockEmbeddingProvider(dimension=384)
+
+        # Resolve embedding provider via central EmbeddingModelRegistry with graceful zero-AI fallback
+        try:
+            self.embedding_provider = EmbeddingModelRegistry.create_provider(
+                model_id=STUDIO_EMBEDDING_MODEL,
+                offline_mode=STUDIO_OFFLINE_MODE,
+            )
+        except Exception:
+            self.embedding_provider = MockEmbeddingProvider(dimension=384)
 
         self._lock = threading.RLock()
         self._load_persistent_state()

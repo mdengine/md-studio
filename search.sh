@@ -1,36 +1,25 @@
 #!/usr/bin/env bash
-# CLI Hybrid Search Script (Dense + BM25 + Phrase)
+# CLI Hybrid Search Script (Dense + BM25 + Phrase + Exact)
+# Compliant with Prompt 03: supports positional queries, --mode, --json, and --tenant flags
 set -e
-export PYTHONPATH="../md-generator/src:${PYTHONPATH}"
-TENANT_ID="${1:-tenant-enterprise}"
-QUERY="${2:-}"
 
-if [ -z "$QUERY" ]; then
-    echo "Usage: ./search.sh <tenant_id> <query_string>"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export PYTHONPATH="${SCRIPT_DIR}/../md-generator/src:${SCRIPT_DIR}:${PYTHONPATH}"
+
+if [ $# -eq 0 ]; then
+    echo "Usage: ./search.sh [options] \"<query_string>\""
+    echo "       ./search.sh \"dealer onboarding\""
+    echo "       ./search.sh --mode semantic \"fraud prevention\""
+    echo "       ./search.sh --mode vector \"credit limits\""
+    echo "       ./search.sh --json \"cutoff time\""
     exit 1
 fi
 
-python3 -c "
-import sys
-from services.document_service import document_service
-from md_generator.retrieval import EnterpriseHybridRetriever
-
-tenant = sys.argv[1]
-query = sys.argv[2]
-document_service._ensure_tenant_resources(tenant)
-vstore = document_service.vector_stores.get(tenant)
-bm25 = document_service.bm25_indices.get(tenant)
-
-retriever = EnterpriseHybridRetriever(
-    vector_store=vstore,
-    embedding_provider=document_service.embedding_provider,
-    tenant_id=tenant,
-    bm25_index=bm25,
-    top_k=5,
-)
-results = retriever.retrieve(query=query, top_k=5)
-print(f'Hybrid Search for \"{query}\" (Tenant: {tenant}): {len(results)} hit(s)')
-for idx, r in enumerate(results, 1):
-    preview = (r.content[:80] + '...') if len(r.content) > 80 else r.content
-    print(f'[{idx}] Score: {r.score:.4f} | ID: {r.chunk_id} | Text: {preview}')
-" "$TENANT_ID" "$QUERY"
+# If first argument starts with tenant- and there are 2 arguments where first is tenant
+if [[ "$1" =~ ^tenant- ]] && [ $# -ge 2 ]; then
+    TENANT="$1"
+    shift
+    python3 "${SCRIPT_DIR}/search.py" --tenant "$TENANT" "$@"
+else
+    python3 "${SCRIPT_DIR}/search.py" "$@"
+fi

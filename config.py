@@ -31,6 +31,10 @@ ALLOWED_EXTENSIONS: Set[str] = {
 MAX_UPLOAD_SIZE_MB = int(os.environ.get("STUDIO_MAX_UPLOAD_SIZE_MB", "50"))
 MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 DEFAULT_TOKEN_TTL_SECONDS = int(os.environ.get("STUDIO_TOKEN_TTL_SECONDS", "86400"))  # 24 hours
+STUDIO_EMBEDDING_MODEL = os.environ.get("STUDIO_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
+STUDIO_OFFLINE_MODE = os.environ.get("STUDIO_OFFLINE_MODE", "true").lower() in ("true", "1", "yes")
+STUDIO_CHUNK_SIZE = int(os.environ.get("STUDIO_CHUNK_SIZE", "512"))
+STUDIO_CHUNK_OVERLAP_PCT = float(os.environ.get("STUDIO_CHUNK_OVERLAP_PCT", "0.15"))
 
 # Secret Key Resolution: Env Var -> Docker/K8s Secret File -> Development Fallback
 def _resolve_secret_key(env: Optional[str] = None) -> str:
