@@ -158,13 +158,15 @@ class EvaluationService:
         if tenant_id not in self._baselines:
             self._baselines[tenant_id] = run
 
-        # Persist benchmark run to disk
+        # Persist benchmark run to disk atomically
         try:
             import json
             eval_dir = STORAGE_DIR / tenant_id / "benchmarks"
             eval_dir.mkdir(parents=True, exist_ok=True)
             run_file = eval_dir / f"run_{run.run_id}.json"
-            run_file.write_text(json.dumps(run.to_dict(), indent=2), encoding="utf-8")
+            tmp_run = eval_dir / f"run_{run.run_id}.json.tmp"
+            tmp_run.write_text(json.dumps(run.to_dict(), indent=2), encoding="utf-8")
+            tmp_run.replace(run_file)
         except Exception:
             pass
 

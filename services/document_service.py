@@ -6,9 +6,11 @@ Orchestrates document parsing, OCR text enrichment, table extraction,
 semantic parent-child chunking, vector indexing, and incremental knowledge graph updates.
 """
 
+import contextlib
 from dataclasses import dataclass, field
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -71,6 +73,44 @@ class StudioDocument:
             "status": self.status,
             "metadata": self.metadata,
         }
+
+
+@contextlib.contextmanager
+def _interprocess_file_lock(lock_path: Path, timeout: float = 10.0):
+    """Cross-platform advisory file lock preventing multi-process manifest corruption."""
+    lock_file = open(lock_path, "a+")
+    start = time.time()
+    try:
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    lock_file.seek(0)
+                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except (IOError, OSError):
+                if time.time() - start > timeout:
+                    break
+                time.sleep(0.02)
+        yield
+    finally:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        except Exception:
+            pass
+        try:
+            lock_file.close()
+        except Exception:
+            pass
 
 
 class DocumentService:
@@ -383,16 +423,32 @@ class DocumentService:
             tenant_dir = STORAGE_DIR / tenant_id
             tenant_dir.mkdir(parents=True, exist_ok=True)
             manifest_file = tenant_dir / "documents.json"
-            data = []
-            for doc in self._documents.get(tenant_id, {}).values():
-                d = doc.to_dict()
-                d["raw_content"] = doc.raw_content
-                d["enriched_content"] = doc.enriched_content
-                data.append(d)
-            # Atomic write to prevent partial file corruption
-            tmp_file = tenant_dir / f"documents.json.tmp.{secrets.token_hex(4)}"
-            tmp_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
-            tmp_file.replace(manifest_file)
+            lock_path = tenant_dir / ".documents.lock"
+            
+            with _interprocess_file_lock(lock_path):
+                # Multi-process concurrency: merge on-disk documents with in-memory documents
+                # to prevent lost updates when two independent processes write to the same tenant storage
+                merged_docs: Dict[str, Dict[str, Any]] = {}
+                if manifest_file.exists():
+                    try:
+                        disk_data = json.loads(manifest_file.read_text(encoding="utf-8"))
+                        for item in disk_data:
+                            if "document_id" in item:
+                                merged_docs[item["document_id"]] = item
+                    except Exception:
+                        pass
+                
+                for doc in self._documents.get(tenant_id, {}).values():
+                    d = doc.to_dict()
+                    d["raw_content"] = doc.raw_content
+                    d["enriched_content"] = doc.enriched_content
+                    merged_docs[doc.document_id] = d
+                    
+                data = list(merged_docs.values())
+                # Atomic write to temporary file followed by atomic replace
+                tmp_file = tenant_dir / f"documents.json.tmp.{secrets.token_hex(6)}"
+                tmp_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+                tmp_file.replace(manifest_file)
         except Exception:
             pass
 

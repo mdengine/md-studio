@@ -3,6 +3,7 @@ from __future__ import annotations
 """Document Ingestion & Management API Router."""
 
 from pathlib import Path
+import re
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel
@@ -13,6 +14,32 @@ from services.document_service import document_service
 
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
+
+
+def sanitize_filename(filename: str) -> str:
+    """Strict cross-platform filename sanitizer preventing traversal on Windows, Linux, and macOS.
+    
+    Neutralizes:
+    - POSIX path traversal (../../etc/passwd)
+    - Windows path traversal (..\\..\\etc\\passwd)
+    - Mixed slash traversal (..\\../..\\)
+    - Null bytes and ASCII control characters
+    - Hidden/leading dot file attempts
+    """
+    if not filename:
+        return ""
+    # Strip null bytes and control characters
+    clean = re.sub(r"[\x00-\x1f\x7f]", "", filename.strip())
+    # Standardize Windows backslashes to forward slashes regardless of current OS
+    clean = clean.replace("\\", "/")
+    # Extract the final path segment
+    basename = clean.split("/")[-1]
+    # Strip leading dots and whitespace
+    basename = re.sub(r"^\.+", "", basename).strip()
+    # Reject traversal sequences and separator remnants
+    if ".." in basename or "/" in basename or "\\" in basename or not basename:
+        return ""
+    return basename
 
 
 class TextDocumentUploadRequest(BaseModel):
@@ -40,9 +67,9 @@ def upload_text_document(
     if not req.filename or not req.content:
         raise HTTPException(status_code=400, detail="Filename and content cannot be empty.")
 
-    clean_filename = Path(req.filename).name
-    if not clean_filename or ".." in clean_filename:
-        raise HTTPException(status_code=400, detail="Invalid filename or path traversal detected.")
+    clean_filename = sanitize_filename(req.filename)
+    if not clean_filename:
+        raise HTTPException(status_code=400, detail="Invalid filename: path traversal sequences or illegal characters detected.")
 
     doc = document_service.ingest_document(
         filename=clean_filename,
@@ -62,9 +89,9 @@ async def upload_binary_file(
 ) -> Dict[str, Any]:
     """Uploads and ingests a document file with format, MIME, and path traversal validation."""
     raw_name = file.filename or "uploaded_file"
-    # Strict path traversal neutralization
-    clean_filename = Path(raw_name).name
-    if not clean_filename or clean_filename.startswith(".") or ".." in clean_filename:
+    # Strict cross-platform path traversal neutralization
+    clean_filename = sanitize_filename(raw_name)
+    if not clean_filename:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid filename: path traversal sequences or illegal names are prohibited.",

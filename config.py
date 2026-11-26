@@ -31,13 +31,35 @@ DEFAULT_TOKEN_TTL_SECONDS = int(os.environ.get("STUDIO_TOKEN_TTL_SECONDS", "8640
 def _resolve_secret_key(env: Optional[str] = None) -> str:
     current_env = (env or os.environ.get("STUDIO_ENV", STUDIO_ENV)).lower()
     secret_file = os.environ.get("STUDIO_SECRET_KEY_FILE")
-    if secret_file and Path(secret_file).exists():
-        try:
-            val = Path(secret_file).read_text(encoding="utf-8").strip()
-            if len(val) >= 32:
-                return val
-        except Exception as e:
-            logger.warning("Failed to read secret key file: %s", e)
+    if secret_file:
+        sf_path = Path(secret_file)
+        if not sf_path.exists():
+            if current_env == "production":
+                raise RuntimeError(
+                    f"CRITICAL SECURITY CONFIGURATION ERROR: STUDIO_SECRET_KEY_FILE '{secret_file}' does not exist."
+                )
+        else:
+            # Enforce strict file permissions on POSIX systems (reject world-readable or group-writable secret files)
+            if os.name != "nt":
+                import stat
+                st = sf_path.stat()
+                if st.st_mode & (stat.S_IROTH | stat.S_IWOTH | stat.S_IWGRP):
+                    raise RuntimeError(
+                        f"CRITICAL SECURITY PERMISSION ERROR: Secret file '{secret_file}' has insecure permissions. "
+                        "Permissions must be restricted (e.g. 0600 or 0400; world-readable/group-writable files are forbidden)."
+                    )
+            try:
+                val = sf_path.read_text(encoding="utf-8").strip()
+                if current_env == "production" and len(val) < 32:
+                    raise RuntimeError(
+                        f"CRITICAL SECURITY CONFIGURATION ERROR: Secret in '{secret_file}' is too short (must be at least 32 characters)."
+                    )
+                if val:
+                    return val
+            except RuntimeError:
+                raise
+            except Exception as e:
+                logger.warning("Failed to read secret key file: %s", e)
 
     secret = os.environ.get("STUDIO_SECRET_KEY")
     if secret:
