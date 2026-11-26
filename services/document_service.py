@@ -96,8 +96,12 @@ class StudioDocument:
 @contextlib.contextmanager
 def _interprocess_file_lock(lock_path: Path, timeout: float = 10.0):
     """Cross-platform advisory file lock preventing multi-process manifest corruption."""
-    lock_file = open(lock_path, "a+")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    if not lock_path.exists() or lock_path.stat().st_size == 0:
+        lock_path.write_bytes(b" ")
+    lock_file = open(lock_path, "r+b")
     start = time.time()
+    acquired = False
     try:
         while True:
             try:
@@ -108,23 +112,25 @@ def _interprocess_file_lock(lock_path: Path, timeout: float = 10.0):
                 else:
                     import fcntl
                     fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquired = True
                 break
             except (IOError, OSError):
                 if time.time() - start > timeout:
-                    break
+                    raise TimeoutError(f"Failed to acquire file lock '{lock_path}' after {timeout} seconds.")
                 time.sleep(0.02)
-        yield
+        yield lock_file
     finally:
-        try:
-            if os.name == "nt":
-                import msvcrt
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
-        except Exception:
-            pass
+        if acquired:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    lock_file.seek(0)
+                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+            except Exception:
+                pass
         try:
             lock_file.close()
         except Exception:
@@ -225,25 +231,59 @@ class DocumentService:
                                     vstore = self.vector_stores[tenant_id]
                                     bm25 = self.bm25_indices[tenant_id]
                                     records = []
-                                    for idx, c in enumerate(chunks):
-                                        bm25.add_document(c.chunk_id, c.sanitized_content, tenant_id=tenant_id, metadata={"document_id": doc_id})
-                                        vec = self.embedding_provider.embed_texts([c.sanitized_content])[0]
-                                        records.append(
-                                            EmbeddingRecord(
-                                                embedding_id=f"emb_{doc_id[:8]}_{idx}",
-                                                chunk_id=c.chunk_id,
-                                                document_id=doc_id,
-                                                vector=vec,
-                                                dimension=384,
-                                                provider_name="mock",
-                                                model_name="mock",
-                                                model_version="1.0",
-                                                sanitized_content=c.sanitized_content,
-                                                semantic_key=f"k_{idx}",
-                                                tenant_id=tenant_id,
-                                                payload={"document_id": doc_id},
+
+                                    # Check for precomputed vectors on disk to eliminate re-embedding
+                                    clean_stem = re.sub(r"[^\w\-. ]", "_", Path(filename).stem).strip()
+                                    art_vec_file = ARTIFACTS_DIR / tenant_id / clean_stem / "vectors.json"
+                                    if not art_vec_file.exists():
+                                        art_vec_file = ARTIFACTS_DIR / clean_stem / "vectors.json"
+
+                                    if art_vec_file.exists():
+                                        try:
+                                            raw_vecs = json.loads(art_vec_file.read_text(encoding="utf-8"))
+                                            for idx, r in enumerate(raw_vecs):
+                                                c_id = r.get("chunk_id", f"chk_{doc_id[:8]}_{idx}")
+                                                c_text = r.get("sanitized_content", "")
+                                                bm25.add_document(c_id, c_text, tenant_id=tenant_id, metadata={"document_id": doc_id})
+                                                records.append(
+                                                    EmbeddingRecord(
+                                                        embedding_id=r.get("embedding_id", f"emb_{doc_id[:8]}_{idx}"),
+                                                        chunk_id=c_id,
+                                                        document_id=doc_id,
+                                                        vector=r.get("vector", []),
+                                                        dimension=r.get("dimension", 384),
+                                                        provider_name=r.get("provider_name", "persisted"),
+                                                        model_name=r.get("model_name", "persisted"),
+                                                        model_version="1.0",
+                                                        sanitized_content=c_text,
+                                                        semantic_key=f"k_{idx}",
+                                                        tenant_id=tenant_id,
+                                                        payload=r.get("payload", {"document_id": doc_id}),
+                                                    )
+                                                )
+                                        except Exception:
+                                            records = []
+
+                                    if not records:
+                                        for idx, c in enumerate(chunks):
+                                            bm25.add_document(c.chunk_id, c.sanitized_content, tenant_id=tenant_id, metadata={"document_id": doc_id})
+                                            vec = self.embedding_provider.embed_texts([c.sanitized_content])[0]
+                                            records.append(
+                                                EmbeddingRecord(
+                                                    embedding_id=f"emb_{doc_id[:8]}_{idx}",
+                                                    chunk_id=c.chunk_id,
+                                                    document_id=doc_id,
+                                                    vector=vec,
+                                                    dimension=384,
+                                                    provider_name="mock",
+                                                    model_name="mock",
+                                                    model_version="1.0",
+                                                    sanitized_content=c.sanitized_content,
+                                                    semantic_key=f"k_{idx}",
+                                                    tenant_id=tenant_id,
+                                                    payload={"document_id": doc_id},
+                                                )
                                             )
-                                        )
                                     vstore.upsert_records(records, tenant_id=tenant_id)
 
                                     # Restore graph

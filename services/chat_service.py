@@ -28,11 +28,88 @@ from md_generator.chat import (
     LocalLLMUnavailableError,
     EnterpriseProviderError,
 )
-from md_generator.context import ContextManager
+from md_generator.context import ContextManager, AssembledContext
 from md_generator.retrieval import EnterpriseHybridRetriever
+from md_generator.security.policy import SecurityPolicy
+from md_generator.security.redactor import SecurityRedactor
 from services.document_service import document_service
 from config import STORAGE_DIR
 import uuid
+
+STUDIO_PII_PATTERNS = [
+    {
+        "name": "INDIAN_PAN",
+        "regex": r"\b[A-Z]{5}[0-9]{4}[A-Z]\b",
+        "replacement": "[REDACTED_PAN]",
+    },
+    {
+        "name": "AADHAAR_NUMBER",
+        "regex": r"\b\d{4}\s\d{4}\s\d{4}\b",
+        "replacement": "[REDACTED_AADHAAR]",
+    },
+    {
+        "name": "PHONE_NUMBER",
+        "regex": r"(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b",
+        "replacement": "[MASKED_PHONE]",
+    },
+    {
+        "name": "JWT_TOKEN",
+        "regex": r"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b",
+        "replacement": "[REDACTED_JWT]",
+    },
+    {
+        "name": "GENERIC_API_KEY",
+        "regex": r"\b(?:sk-[A-Za-z0-9_-]{16,}|key-[A-Za-z0-9_-]{16,})\b",
+        "replacement": "[REDACTED_API_KEY]",
+    },
+    {
+        "name": "PASSWORD_ASSIGN",
+        "regex": r"(?i)\b(?:password|passwd|secret)\s*[:=]\s*[\'\"][^\'\"]+[\'\"]",
+        "replacement": "password=[REDACTED_PASSWORD]",
+    },
+]
+
+
+def create_studio_security_redactor() -> SecurityRedactor:
+    policy = SecurityPolicy(
+        enable_secret_redaction=True,
+        enable_credential_masking=True,
+        enable_pii_masking=True,
+        mask_financial_data=True,
+        custom_patterns=STUDIO_PII_PATTERNS,
+    )
+    return SecurityRedactor(policy=policy)
+
+
+class RedactingContextManager(ContextManager):
+    """Wraps ContextManager to ensure zero PII or credentials reach LLM providers."""
+
+    def __init__(self, redactor: SecurityRedactor, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.redactor = redactor
+
+    def assemble_context(
+        self,
+        retrieved_items: List[Any],
+        tenant_id: str,
+        **kwargs: Any,
+    ) -> AssembledContext:
+        assembled = super().assemble_context(retrieved_items=retrieved_items, tenant_id=tenant_id, **kwargs)
+        # 1. Sanitize the synthesized context text before submission to LLMs
+        if assembled.context_text:
+            assembled.context_text = self.redactor.redact(assembled.context_text).sanitized_content
+
+        # 2. Sanitize included chunk contents
+        for chk in assembled.included_chunks:
+            if hasattr(chk, "sanitized_content") and isinstance(chk.sanitized_content, str):
+                chk.sanitized_content = self.redactor.redact(chk.sanitized_content).sanitized_content
+
+        # 3. Sanitize citations
+        for c in assembled.citations:
+            if getattr(c, "preview_text", None):
+                c.preview_text = self.redactor.redact(c.preview_text).sanitized_content
+
+        return assembled
 
 
 class PersistentChatSessionStore(FileSessionStore):
@@ -65,8 +142,15 @@ class ChatService:
 
     def __init__(self) -> None:
         self.session_store = PersistentChatSessionStore(base_dir=STORAGE_DIR / "sessions")
-        self.context_manager = ContextManager()
+        self.redactor = create_studio_security_redactor()
+        self.context_manager = RedactingContextManager(redactor=self.redactor)
         self._managers: Dict[str, ChatManager] = {}
+
+    def redact_text(self, text: str) -> str:
+        """Sanitizes text removing PAN, Aadhaar, phone, emails, credentials, and API keys."""
+        if not text:
+            return ""
+        return self.redactor.redact(text).sanitized_content
 
     def _get_chat_manager(self, tenant_id: str) -> ChatManager:
         document_service._ensure_tenant_resources(tenant_id)
@@ -144,8 +228,14 @@ class ChatService:
             # Attach measured latency dynamically
             resp.latency_ms = (time.perf_counter() - start_time) * 1000.0
 
+            # Redact generated response answer to guarantee zero residual secret leakage
+            if resp.answer:
+                resp.answer = self.redact_text(resp.answer)
+
             # Enrich citations with human-readable filename, location type, and slide number
             for c in resp.citations:
+                if getattr(c, "preview_text", None):
+                    c.preview_text = self.redact_text(c.preview_text)
                 doc = document_service.get_document(c.document_id, tenant_id)
                 if doc:
                     c.source_uri = doc.filename
