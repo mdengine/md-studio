@@ -49,6 +49,21 @@ def create_session(
     }
 
 
+@router.get("/sessions/{session_id}")
+def get_session_details(
+    session_id: str,
+    user: UserContext = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Retrieves session details and turn history."""
+    sess = chat_service.session_store.get_session(session_id, user.tenant_id)
+    if not sess:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return {
+        "session": sess.to_dict(),
+        "messages": [m.to_dict() for m in sess.messages],
+    }
+
+
 @router.delete("/sessions/{session_id}")
 def delete_session(
     session_id: str,

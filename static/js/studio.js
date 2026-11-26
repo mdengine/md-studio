@@ -18,6 +18,8 @@ const Studio = {
     currentArtifacts: null,
     activeArtifactTab: "tab-markdown",
     currentSearchMode: "hybrid",
+    chatSidebarCollapsed: localStorage.getItem("studio-chat-sidebar-collapsed") === "true",
+    allChatSessions: [],
   },
 
   escapeHtml(str) {
@@ -952,38 +954,122 @@ const Studio = {
   },
 
   // ==========================================
-  // 4. AI Chat Engine Logic
+  // 4. AI Chat Engine Logic & Side-by-Side Collapsible Sessions
   // ==========================================
   async loadChatView() {
+    this.applyChatSidebarState();
     await this.loadChatSessions();
+  },
+
+  toggleChatSidebar() {
+    const sidebar = document.getElementById("chat-sessions-sidebar");
+    if (!sidebar) return;
+
+    this.state.chatSidebarCollapsed = !this.state.chatSidebarCollapsed;
+    localStorage.setItem("studio-chat-sidebar-collapsed", this.state.chatSidebarCollapsed ? "true" : "false");
+    this.applyChatSidebarState();
+  },
+
+  applyChatSidebarState() {
+    const sidebar = document.getElementById("chat-sessions-sidebar");
+    const toggleIcon = document.getElementById("toggle-sessions-icon");
+    const toggleText = document.getElementById("toggle-sessions-text");
+    const btn = document.getElementById("btn-toggle-sessions");
+    if (!sidebar) return;
+
+    if (this.state.chatSidebarCollapsed) {
+      sidebar.classList.add("w-0", "overflow-hidden", "border-r-0", "opacity-0", "pointer-events-none");
+      sidebar.classList.remove("w-72", "opacity-100");
+      if (toggleIcon) toggleIcon.innerText = "⮞";
+      if (toggleText) toggleText.innerText = "Open Sessions";
+      if (btn) {
+        btn.classList.add("bg-indigo-950", "border-indigo-800", "text-indigo-300");
+        btn.classList.remove("bg-slate-800", "text-slate-200");
+      }
+    } else {
+      sidebar.classList.remove("w-0", "overflow-hidden", "border-r-0", "opacity-0", "pointer-events-none");
+      sidebar.classList.add("w-72", "opacity-100");
+      if (toggleIcon) toggleIcon.innerText = "⮜";
+      if (toggleText) toggleText.innerText = "Sessions";
+      if (btn) {
+        btn.classList.remove("bg-indigo-950", "border-indigo-800", "text-indigo-300");
+        btn.classList.add("bg-slate-800", "text-slate-200");
+      }
+    }
   },
 
   async loadChatSessions() {
     const listEl = document.getElementById("chat-sessions-list");
+    const countBadge = document.getElementById("sessions-count-badge");
+    const toggleCount = document.getElementById("toggle-sessions-count");
+    const activeTitle = document.getElementById("active-session-title");
     if (!listEl) return;
 
     try {
       const data = await this.api("/api/chat/sessions");
-      const sessions = data.sessions;
+      const sessions = data.sessions || [];
+      this.state.allChatSessions = sessions;
 
-      if (sessions.length === 0) {
-        listEl.innerHTML = `<div class="text-center py-6 text-xs text-slate-500">No active conversations.<br/>Click + New to begin.</div>`;
-        return;
+      if (countBadge) countBadge.innerText = `${sessions.length}`;
+      if (toggleCount) toggleCount.innerText = `${sessions.length}`;
+
+      if (this.state.activeChatSessionId) {
+        if (activeTitle) activeTitle.innerText = this.state.activeChatSessionId.slice(0, 18) + "...";
+      } else {
+        if (activeTitle) activeTitle.innerText = "New Session";
       }
 
-      listEl.innerHTML = sessions.map(s => {
-        const isCurrent = s.session_id === this.state.activeChatSessionId;
-        const shortName = s.session_id.slice(0, 14);
-        return `
-          <div onclick="Studio.selectChatSession('${s.session_id}')" class="flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer text-xs ${isCurrent ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-300 hover:bg-slate-800'} transition">
-            <span class="truncate">${shortName}...</span>
-            <button onclick="event.stopPropagation(); Studio.deleteChatSession('${s.session_id}')" class="text-slate-400 hover:text-rose-300 text-xs font-bold px-1">✕</button>
-          </div>
-        `;
-      }).join("");
+      this.renderSessionsList(sessions);
     } catch (e) {
-      listEl.innerHTML = `<div class="text-rose-400 text-xs">Error loading chats</div>`;
+      listEl.innerHTML = `<div class="text-rose-400 text-xs p-3">Error loading sessions: ${e.message}</div>`;
     }
+  },
+
+  renderSessionsList(sessions) {
+    const listEl = document.getElementById("chat-sessions-list");
+    if (!listEl) return;
+
+    if (sessions.length === 0) {
+      listEl.innerHTML = `
+        <div class="text-center py-8 px-3 text-xs text-slate-500 space-y-2">
+          <div class="text-2xl text-slate-600">💬</div>
+          <p>No active conversations.<br/>Click <strong class="text-indigo-400">+ New</strong> to start.</p>
+        </div>
+      `;
+      return;
+    }
+
+    listEl.innerHTML = sessions.map(s => {
+      const isCurrent = s.session_id === this.state.activeChatSessionId;
+      const shortName = s.session_id.slice(0, 16);
+
+      return `
+        <div onclick="Studio.selectChatSession('${s.session_id}')" class="group flex items-center justify-between px-3 py-2.5 rounded-lg cursor-pointer text-xs transition ${
+          isCurrent
+            ? 'bg-indigo-600 text-white font-semibold shadow-sm'
+            : 'text-slate-300 hover:bg-slate-800/80 bg-slate-950/40 border border-slate-800/60'
+        }">
+          <div class="flex items-center space-x-2 truncate flex-1 min-w-0 pr-2">
+            <span class="w-2 h-2 rounded-full ${isCurrent ? 'bg-emerald-300 animate-pulse' : 'bg-slate-600'} shrink-0"></span>
+            <div class="truncate">
+              <div class="truncate font-mono text-[11px]">${shortName}...</div>
+              <div class="text-[10px] ${isCurrent ? 'text-indigo-200' : 'text-slate-500'}">Conversation Session</div>
+            </div>
+          </div>
+          <button onclick="event.stopPropagation(); Studio.deleteChatSession('${s.session_id}')" class="text-slate-500 hover:text-rose-300 text-xs font-bold px-1.5 py-0.5 rounded hover:bg-slate-800 transition" title="Delete conversation">✕</button>
+        </div>
+      `;
+    }).join("");
+  },
+
+  filterSessions(query) {
+    const q = (query || "").toLowerCase().trim();
+    if (!q) {
+      this.renderSessionsList(this.state.allChatSessions);
+      return;
+    }
+    const filtered = this.state.allChatSessions.filter(s => s.session_id.toLowerCase().includes(q));
+    this.renderSessionsList(filtered);
   },
 
   setExecutionMode(mode) {
@@ -992,9 +1078,9 @@ const Studio = {
       const btn = document.getElementById(`mode-btn-${m}`);
       if (btn) {
         if (mode.toLowerCase().includes(m)) {
-          btn.className = "px-3 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white shadow-sm transition";
+          btn.className = "px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white shadow-sm transition";
         } else {
-          btn.className = "px-3 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition";
+          btn.className = "px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition";
         }
       }
     });
@@ -1004,21 +1090,141 @@ const Studio = {
     try {
       const res = await this.api("/api/chat/sessions", { method: "POST" });
       this.state.activeChatSessionId = res.session.session_id;
+      const activeTitle = document.getElementById("active-session-title");
+      if (activeTitle) activeTitle.innerText = res.session.session_id.slice(0, 18) + "...";
       await this.loadChatSessions();
+      this.resetChatStreamToWelcome();
     } catch (e) {
       alert("Failed to create session: " + e.message);
     }
   },
 
-  selectChatSession(sessionId) {
+  async selectChatSession(sessionId) {
     this.state.activeChatSessionId = sessionId;
-    this.loadChatSessions();
+    const activeTitle = document.getElementById("active-session-title");
+    if (activeTitle) activeTitle.innerText = sessionId.slice(0, 18) + "...";
+    this.renderSessionsList(this.state.allChatSessions);
+    await this.loadChatSessionHistory(sessionId);
+  },
+
+  async loadChatSessionHistory(sessionId) {
+    const stream = document.getElementById("chat-stream");
+    if (!stream) return;
+
+    try {
+      const data = await this.api(`/api/chat/sessions/${sessionId}`);
+      const messages = data.messages || [];
+
+      if (messages.length === 0) {
+        this.resetChatStreamToWelcome();
+        return;
+      }
+
+      let html = "";
+      messages.forEach(m => {
+        if (m.role === "user") {
+          html += `
+            <div class="flex items-start justify-end space-x-3">
+              <div class="bg-indigo-600 text-white rounded-xl p-3.5 text-xs max-w-xl shadow-sm">
+                ${this.escapeHtml(m.content)}
+              </div>
+              <div class="w-7 h-7 rounded-lg bg-indigo-800 flex items-center justify-center text-white text-xs font-bold shrink-0">U</div>
+            </div>
+          `;
+        } else {
+          let citHtml = "";
+          if (m.citations && m.citations.length > 0) {
+            citHtml = `
+              <div class="mt-3 pt-3 border-t border-slate-800 space-y-1">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Grounded Citations:</div>
+                ${m.citations.map((c, idx) => {
+                  const label = c.slide ? `${c.source_uri || c.document_id} (Slide ${c.slide})` : (c.source_uri || c.document_id);
+                  const score = c.confidence_score !== undefined ? c.confidence_score : (c.score !== undefined ? c.score : 1.0);
+                  return `
+                    <div class="text-[11px] text-slate-400 bg-slate-950 border border-slate-800 px-2 py-1 rounded flex items-center justify-between">
+                      <span>[${c.citation_id || idx+1}] ${this.escapeHtml(label)}</span>
+                      <span class="text-[10px] text-emerald-400 font-mono">${(score * 100).toFixed(0)}% Match</span>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            `;
+          }
+
+          html += `
+            <div class="flex items-start space-x-3 max-w-2xl">
+              <div class="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white text-xs font-bold shrink-0">MD</div>
+              <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 text-xs text-slate-200 space-y-2 flex-1 shadow-sm">
+                <div class="leading-relaxed whitespace-pre-wrap">${this.escapeHtml(m.content)}</div>
+                ${citHtml}
+              </div>
+            </div>
+          `;
+        }
+      });
+
+      stream.innerHTML = html;
+      stream.scrollTop = stream.scrollHeight;
+    } catch (e) {
+      console.warn("Failed to load session history:", e);
+    }
+  },
+
+  resetChatStreamToWelcome() {
+    const stream = document.getElementById("chat-stream");
+    if (!stream) return;
+    stream.innerHTML = `
+      <div class="flex items-start space-x-3 max-w-2xl">
+        <div class="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white text-xs font-bold shrink-0 shadow">MD</div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 text-xs text-slate-200 space-y-3 flex-1 shadow-sm">
+          <div>
+            <h4 class="font-bold text-white text-sm">Conversational AI Chat Engine</h4>
+            <p class="text-slate-400 mt-1 leading-relaxed">
+              Queries are evaluated using hybrid retrieval (BM25 + 384D Vector similarity) with Knowledge Graph topological expansion. Every answer includes verifiable citation markers ([1], [2]) pointing to exact document chunks and slide numbers.
+            </p>
+          </div>
+          <div class="pt-2 border-t border-slate-800">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Quick Test Queries:</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="Studio.sendQuickPrompt('Explain the dealer onboarding process.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                💬 Dealer onboarding process
+              </button>
+              <button onclick="Studio.sendQuickPrompt('What API changes are required?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                ⚙️ API changes required
+              </button>
+              <button onclick="Studio.sendQuickPrompt('Compare the old and new onboarding journeys.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                🔄 Old vs new journeys
+              </button>
+              <button onclick="Studio.sendQuickPrompt('Which document contains PAN verification changes?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                📋 PAN verification changes
+              </button>
+              <button onclick="Studio.sendQuickPrompt('Daily settlement cutoff occurs at 18:00 IST.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                ⏱️ Settlement cutoff
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  clearChatStream() {
+    this.resetChatStreamToWelcome();
+  },
+
+  sendQuickPrompt(text) {
+    const input = document.getElementById("chat-user-input");
+    if (input) input.value = text;
+    this.sendChatTurn();
   },
 
   async deleteChatSession(sessionId) {
     try {
       await this.api(`/api/chat/sessions/${sessionId}`, { method: "DELETE" });
-      if (this.state.activeChatSessionId === sessionId) this.state.activeChatSessionId = null;
+      if (this.state.activeChatSessionId === sessionId) {
+        this.state.activeChatSessionId = null;
+        this.resetChatStreamToWelcome();
+      }
       await this.loadChatSessions();
     } catch (e) {
       alert("Delete failed: " + e.message);
@@ -1069,6 +1275,8 @@ const Studio = {
       });
 
       this.state.activeChatSessionId = resp.session_id;
+      const activeTitle = document.getElementById("active-session-title");
+      if (activeTitle) activeTitle.innerText = resp.session_id.slice(0, 18) + "...";
       await this.loadChatSessions();
 
       let citationsHtml = "";
@@ -1076,12 +1284,16 @@ const Studio = {
         citationsHtml = `
           <div class="mt-3 pt-3 border-t border-slate-800 space-y-1">
             <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Grounded Citations:</div>
-            ${resp.citations.map(c => `
-              <div class="text-[11px] text-slate-400 bg-slate-950 border border-slate-800 px-2 py-1 rounded flex items-center justify-between">
-                <span>[${c.marker}] ${this.escapeHtml(c.source_uri || c.document_id)}</span>
-                <span class="text-[10px] text-emerald-400 font-mono">${(c.confidence_score * 100).toFixed(0)}% Match</span>
-              </div>
-            `).join("")}
+            ${resp.citations.map((c, idx) => {
+              const label = c.slide ? `${c.source_uri || c.document_id} (Slide ${c.slide})` : (c.source_uri || c.document_id);
+              const score = c.confidence_score !== undefined ? c.confidence_score : (c.score !== undefined ? c.score : 1.0);
+              return `
+                <div class="text-[11px] text-slate-400 bg-slate-950 border border-slate-800 px-2.5 py-1.5 rounded flex items-center justify-between">
+                  <span class="truncate pr-2">[${c.citation_id || idx+1}] ${this.escapeHtml(label)}</span>
+                  <span class="text-[10px] text-emerald-400 font-mono shrink-0">${(score * 100).toFixed(0)}% Match</span>
+                </div>
+              `;
+            }).join("")}
           </div>
         `;
       }

@@ -61,7 +61,7 @@
   </header>
 
   <div class="flex flex-1 overflow-hidden">
-    <!-- Sidebar Navigation -->
+    <!-- Main Left Sidebar Navigation -->
     <aside class="sidebar w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0">
       <div class="p-4 space-y-1">
         <a href="/dashboard" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
@@ -100,76 +100,152 @@
       </div>
     </aside>
 
-    <!-- Main Content Area -->
-    <main class="app-main flex-1 flex overflow-hidden bg-slate-950">
+    <!-- Main Content Area: Side-by-Side Collapsible Sessions & Chat Container -->
+    <main class="app-main flex-1 flex overflow-hidden bg-slate-950 relative">
       
-      <!-- Chat Sessions Sidebar -->
-      <div class="w-64 bg-slate-900/80 border-r border-slate-800 flex flex-col justify-between shrink-0">
-        <div class="p-4 border-b border-slate-800 flex items-center justify-between">
-          <span class="text-xs font-semibold uppercase tracking-wider text-slate-300">Sessions</span>
-          <button onclick="Studio.newChatSession()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold px-2.5 py-1 rounded-md transition">
-            + New
-          </button>
-        </div>
-        <div class="flex-1 overflow-y-auto p-2 space-y-1" id="chat-sessions-list">
-          <div class="text-center py-6 text-xs text-slate-500">Loading sessions...</div>
-        </div>
-        <div class="p-3 border-t border-slate-800 text-[11px] text-slate-500">
-          History auto-saved to disk
-        </div>
-      </div>
-
-      <!-- Main Chat Area -->
-      <div class="flex-1 flex flex-col overflow-hidden">
+      <!-- Collapsible Chat Sessions Sidebar (Side-by-Side Panel) -->
+      <aside id="chat-sessions-sidebar" class="w-72 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0 transition-all duration-300 ease-in-out select-none relative z-20">
         
-        <!-- Controls Bar -->
-        <div class="bg-slate-900 border-b border-slate-800 px-6 py-3 flex items-center justify-between">
-          <div class="flex items-center space-x-2 text-xs">
-            <span class="text-slate-400">Response Mode:</span>
-            <div class="flex items-center bg-slate-950 p-1 rounded-lg border border-slate-800">
-              <button onclick="Studio.setExecutionMode('EXTRACTIVE')" id="mode-btn-extractive" class="px-3 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white shadow-sm transition">
-                Extractive (Zero-AI)
+        <!-- Sessions Header -->
+        <div class="p-4 border-b border-slate-800 space-y-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-200">💬 Sessions</span>
+              <span id="sessions-count-badge" class="text-[10px] bg-slate-800 text-indigo-300 border border-slate-700 px-2 py-0.5 rounded-full font-mono font-medium">0</span>
+            </div>
+            <div class="flex items-center space-x-1">
+              <button onclick="Studio.newChatSession()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold px-2.5 py-1 rounded-md shadow-sm transition flex items-center space-x-1" title="Start a fresh chat conversation">
+                <span>+ New</span>
               </button>
-              <button onclick="Studio.setExecutionMode('LOCAL_LLM')" id="mode-btn-local" class="px-3 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition">
-                Local LLM
-              </button>
-              <button onclick="Studio.setExecutionMode('ENTERPRISE')" id="mode-btn-enterprise" class="px-3 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition">
-                Enterprise Cloud
+              <button onclick="Studio.toggleChatSidebar()" class="text-slate-400 hover:text-white hover:bg-slate-800 p-1.5 rounded-md text-xs transition border border-transparent hover:border-slate-700" title="Collapse Sessions Panel (Hide Sidebar)">
+                <span>⮜</span>
               </button>
             </div>
           </div>
 
-          <div class="flex items-center space-x-2 text-xs text-slate-400">
-            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-            <span>Deterministic Grounding</span>
+          <!-- Session Search / Filter Input -->
+          <div class="relative">
+            <input type="text" id="sessions-filter-input" placeholder="Filter conversations..." oninput="Studio.filterSessions(this.value)" class="w-full bg-slate-950 border border-slate-800 rounded-lg pl-3 pr-7 py-1.5 text-[11px] text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+            <span class="absolute right-2 top-2 text-[10px] text-slate-500 pointer-events-none">🔍</span>
           </div>
         </div>
 
-        <!-- Chat Stream Messages -->
+        <!-- Sessions Scrollable List -->
+        <div class="flex-1 overflow-y-auto p-2 space-y-1.5" id="chat-sessions-list">
+          <div class="text-center py-8 text-xs text-slate-500">Loading conversation history...</div>
+        </div>
+
+        <!-- Sessions Sidebar Footer -->
+        <div class="p-3 border-t border-slate-800/80 bg-slate-950/40 text-[11px] text-slate-500 flex items-center justify-between">
+          <span class="flex items-center space-x-1.5 text-emerald-400">
+            <span class="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
+            <span>Disk Persisted</span>
+          </span>
+          <span class="font-mono text-[10px] text-slate-400">AES JSON</span>
+        </div>
+      </aside>
+
+      <!-- Main Chat Area (Side-by-Side Flex Child) -->
+      <section class="flex-1 flex flex-col overflow-hidden min-w-0 bg-slate-950">
+        
+        <!-- Chat Controls & Session State Bar -->
+        <div class="bg-slate-900 border-b border-slate-800 px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          
+          <div class="flex items-center space-x-3">
+            <!-- Sidebar Open/Close Toggle Button -->
+            <button onclick="Studio.toggleChatSidebar()" id="btn-toggle-sessions" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 shadow-sm transition" title="Toggle Sessions Sidebar (Collapse/Expand)">
+              <span id="toggle-sessions-icon">⮜</span>
+              <span id="toggle-sessions-text">Sessions</span>
+              <span id="toggle-sessions-count" class="text-[10px] bg-indigo-950 text-indigo-300 border border-indigo-800 px-1.5 py-0.5 rounded-full font-mono">0</span>
+            </button>
+
+            <div class="h-4 w-px bg-slate-800"></div>
+
+            <!-- Active Session Display Label -->
+            <div class="flex items-center space-x-1.5 text-xs">
+              <span class="text-slate-500 font-medium">Session:</span>
+              <span id="active-session-title" class="font-mono text-slate-200 bg-slate-950 px-2.5 py-1 rounded-md border border-slate-800/80 truncate max-w-xs text-[11px]">
+                New Session
+              </span>
+            </div>
+          </div>
+
+          <!-- Right Controls: Response Mode Pills & Clear Stream -->
+          <div class="flex items-center space-x-3">
+            <div class="flex items-center space-x-2 text-xs">
+              <span class="text-slate-400 text-[11px]">Mode:</span>
+              <div class="flex items-center bg-slate-950 p-1 rounded-lg border border-slate-800">
+                <button onclick="Studio.setExecutionMode('EXTRACTIVE')" id="mode-btn-extractive" class="px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-600 text-white shadow-sm transition">
+                  Extractive (Zero-AI)
+                </button>
+                <button onclick="Studio.setExecutionMode('LOCAL_LLM')" id="mode-btn-local" class="px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition">
+                  Local LLM
+                </button>
+                <button onclick="Studio.setExecutionMode('ENTERPRISE')" id="mode-btn-enterprise" class="px-2.5 py-1 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition">
+                  Enterprise
+                </button>
+              </div>
+            </div>
+
+            <button onclick="Studio.clearChatStream()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 px-2.5 py-1.5 rounded-lg transition" title="Clear current message stream">
+              Clear View
+            </button>
+          </div>
+
+        </div>
+
+        <!-- Chat Stream Messages Container -->
         <div class="flex-1 overflow-y-auto p-6 space-y-4" id="chat-stream">
+          
+          <!-- Welcome Hero Bubble with Quick Start Prompt Suggestions -->
           <div class="flex items-start space-x-3 max-w-2xl">
-            <div class="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white text-xs font-bold shrink-0">MD</div>
-            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 text-xs text-slate-200 space-y-2">
-              <p class="font-semibold text-white">Welcome to Enterprise MD Studio Grounded AI Chat.</p>
-              <p class="text-slate-400 leading-relaxed">
-                Queries are evaluated using hybrid retrieval (BM25 + 384D Vector similarity) with Knowledge Graph topological expansion. Every answer includes verifiable citation markers ([1], [2]) pointing to exact document chunks and source lines.
-              </p>
+            <div class="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white text-xs font-bold shrink-0 shadow">MD</div>
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 text-xs text-slate-200 space-y-3 flex-1 shadow-sm">
+              <div>
+                <h4 class="font-bold text-white text-sm">Conversational AI Chat Engine</h4>
+                <p class="text-slate-400 mt-1 leading-relaxed">
+                  Queries are evaluated using hybrid retrieval (BM25 + 384D Vector similarity) with Knowledge Graph topological expansion. Every answer includes verifiable citation markers ([1], [2]) pointing to exact document chunks and slide numbers.
+                </p>
+              </div>
+
+              <!-- Quick Prompt Suggestions -->
+              <div class="pt-2 border-t border-slate-800">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Quick Test Queries:</div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button onclick="Studio.sendQuickPrompt('Explain the dealer onboarding process.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                    💬 Dealer onboarding process
+                  </button>
+                  <button onclick="Studio.sendQuickPrompt('What API changes are required?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                    ⚙️ API changes required
+                  </button>
+                  <button onclick="Studio.sendQuickPrompt('Compare the old and new onboarding journeys.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                    🔄 Old vs new journeys
+                  </button>
+                  <button onclick="Studio.sendQuickPrompt('Which document contains PAN verification changes?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                    📋 PAN verification changes
+                  </button>
+                  <button onclick="Studio.sendQuickPrompt('Daily settlement cutoff occurs at 18:00 IST.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                    ⏱️ Settlement cutoff
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
+
         </div>
 
-        <!-- Chat Input Row -->
+        <!-- Chat Input Bar Row -->
         <div class="bg-slate-900 border-t border-slate-800 p-4">
           <div class="max-w-4xl mx-auto flex items-center space-x-3">
-            <input type="text" id="chat-user-input" placeholder="Ask a question against your ingested documents..." onkeydown="if(event.key==='Enter')Studio.sendChatTurn()" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
-            <button onclick="Studio.sendChatTurn()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-5 py-3 rounded-xl shadow-sm transition shrink-0 flex items-center space-x-1">
+            <input type="text" id="chat-user-input" placeholder="Ask a question against your ingested presentations or documents (e.g. Explain the dealer onboarding process)..." onkeydown="if(event.key==='Enter')Studio.sendChatTurn()" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+            <button onclick="Studio.sendChatTurn()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-5 py-3 rounded-xl shadow-sm transition shrink-0 flex items-center space-x-1.5">
               <span>Send Turn</span>
               <span>→</span>
             </button>
           </div>
         </div>
 
-      </div>
+      </section>
 
     </main>
   </div>
