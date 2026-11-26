@@ -276,8 +276,33 @@
             <span class="text-[11px] bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded-full font-medium">9 Outputs Verified</span>
           </h3>
           <p class="text-xs text-slate-400 mt-0.5" id="artifacts-modal-filename">Document: 01_Dealer_Onboarding_Overview.pptx</p>
+          <div id="artifacts-modal-disk-path" class="text-[11px] text-emerald-400 font-mono mt-1 flex items-center space-x-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            <span id="artifacts-modal-path-text">📁 Persisted on Disk: data/artifacts/tenant-enterprise/...</span>
+          </div>
         </div>
-        <button onclick="Studio.closeArtifactsModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+        <div class="flex items-center space-x-2">
+          <div class="relative inline-block text-left" id="artifacts-download-dropdown">
+            <button onclick="Studio.toggleArtifactDownloadMenu()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3 py-1.5 rounded-lg flex items-center space-x-1 transition shadow-sm">
+              <span>⬇️ Download Artifact</span>
+              <span class="text-[9px]">▼</span>
+            </button>
+            <div id="artifact-download-menu" class="hidden absolute right-0 mt-1 w-56 rounded-md shadow-xl bg-slate-800 border border-slate-700 ring-1 ring-black ring-opacity-5 z-50 text-xs">
+              <div class="py-1">
+                <a href="#" onclick="Studio.downloadCurrentArtifact('converted.md'); return false;" class="text-slate-200 block px-4 py-2 hover:bg-slate-700">1. Converted Markdown (.md)</a>
+                <a href="#" onclick="Studio.downloadCurrentArtifact('enriched.md'); return false;" class="text-slate-200 block px-4 py-2 hover:bg-slate-700">2. Enriched Markdown (.md)</a>
+                <a href="#" onclick="Studio.downloadCurrentArtifact('vectors.json'); return false;" class="text-slate-200 block px-4 py-2 hover:bg-slate-700">3. Neural Vectors (.json)</a>
+                <a href="#" onclick="Studio.downloadCurrentArtifact('manifest.json'); return false;" class="text-slate-200 block px-4 py-2 hover:bg-slate-700">4. Pipeline Manifest (.json)</a>
+                <a href="#" onclick="Studio.downloadCurrentArtifact('file_linkage_manifest.json'); return false;" class="text-slate-200 block px-4 py-2 hover:bg-slate-700">5. File Linkage Manifest (.json)</a>
+                <a href="#" onclick="Studio.downloadCurrentArtifact('tables.json'); return false;" class="text-slate-200 block px-4 py-2 hover:bg-slate-700">6. Structured Tables (.json)</a>
+                <a href="#" onclick="Studio.downloadCurrentArtifact('graph.json'); return false;" class="text-slate-200 block px-4 py-2 hover:bg-slate-700">7. Knowledge Graph (.json)</a>
+                <a href="#" onclick="Studio.downloadCurrentArtifact('chunks_zip'); return false;" class="text-indigo-400 font-semibold block px-4 py-2 hover:bg-slate-700 border-t border-slate-700">📦 All Chunks (.zip)</a>
+                <a href="#" onclick="Studio.downloadCurrentArtifact('images_zip'); return false;" class="text-emerald-400 font-semibold block px-4 py-2 hover:bg-slate-700">🖼️ Extracted Images (.zip)</a>
+              </div>
+            </div>
+          </div>
+          <button onclick="Studio.closeArtifactsModal()" class="text-slate-400 hover:text-white text-sm p-1">✕</button>
+        </div>
       </div>
 
       <!-- Artifacts Tabs Bar -->

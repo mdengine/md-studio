@@ -15,9 +15,10 @@ DATA_DIR = Path(os.environ.get("STUDIO_DATA_DIR", str(BASE_DIR / "data"))).resol
 UPLOAD_DIR = DATA_DIR / "uploads"
 STORAGE_DIR = DATA_DIR / "storage"
 CACHE_DIR = DATA_DIR / "cache"
+ARTIFACTS_DIR = Path(os.environ.get("STUDIO_ARTIFACTS_DIR", str(DATA_DIR / "artifacts"))).resolve()
 
 # Ensure runtime directories exist
-for d in (DATA_DIR, UPLOAD_DIR, STORAGE_DIR, CACHE_DIR):
+for d in (DATA_DIR, UPLOAD_DIR, STORAGE_DIR, CACHE_DIR, ARTIFACTS_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 STUDIO_ENV = os.environ.get("STUDIO_ENV", "development").lower()

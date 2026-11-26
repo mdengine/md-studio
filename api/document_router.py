@@ -2,14 +2,17 @@ from __future__ import annotations
 
 """Document Ingestion & Management API Router."""
 
+import io
+import os
 from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional
+import zipfile
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel
 
 from auth import UserContext, get_current_user
-from config import ALLOWED_EXTENSIONS, MAX_UPLOAD_SIZE_MB
+from config import ALLOWED_EXTENSIONS, ARTIFACTS_DIR, MAX_UPLOAD_SIZE_MB
 from services.document_service import document_service
 
 
@@ -295,6 +298,92 @@ def get_document_artifacts(
     if not artifacts:
         raise HTTPException(status_code=404, detail="Document not found.")
     return artifacts
+
+
+@router.get("/{document_id}/artifacts/download/{artifact_type}")
+def download_artifact(
+    document_id: str,
+    artifact_type: str,
+    user: UserContext = Depends(get_current_user),
+) -> Response:
+    """Downloads a specific physical pipeline artifact file with strict tenant authorization."""
+    doc = document_service.get_document(document_id, user.tenant_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    clean_stem = re.sub(r"[^\w\-. ]", "_", Path(doc.filename).stem).strip() or f"doc_{doc.document_id[:8]}"
+    doc_art_dir = ARTIFACTS_DIR / user.tenant_id / clean_stem
+    if not doc_art_dir.exists():
+        raise HTTPException(status_code=404, detail="Artifact directory not found on disk.")
+
+    artifact_map = {
+        "converted": ("converted.md", "text/markdown"),
+        "converted.md": ("converted.md", "text/markdown"),
+        "enriched": ("enriched.md", "text/markdown"),
+        "enriched.md": ("enriched.md", "text/markdown"),
+        "manifest": ("manifest.json", "application/json"),
+        "manifest.json": ("manifest.json", "application/json"),
+        "file_linkage": ("file_linkage_manifest.json", "application/json"),
+        "file_linkage_manifest.json": ("file_linkage_manifest.json", "application/json"),
+        "vectors": ("vectors.json", "application/json"),
+        "vectors.json": ("vectors.json", "application/json"),
+        "embeddings": ("embeddings.json", "application/json"),
+        "embeddings.json": ("embeddings.json", "application/json"),
+        "tables": ("tables.json", "application/json"),
+        "tables.json": ("tables.json", "application/json"),
+        "graph": ("graph.json", "application/json"),
+        "graph.json": ("graph.json", "application/json"),
+        "images_manifest": ("images/images_manifest.json", "application/json"),
+        "images_manifest.json": ("images/images_manifest.json", "application/json"),
+    }
+
+    if artifact_type == "chunks_zip":
+        chunks_dir = doc_art_dir / "chunks"
+        if not chunks_dir.exists():
+            raise HTTPException(status_code=404, detail="Chunks directory not found.")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for root, _, files in os.walk(chunks_dir):
+                for f in files:
+                    fp = Path(root) / f
+                    arcname = fp.relative_to(chunks_dir)
+                    zf.write(fp, arcname)
+        return Response(
+            content=buf.getvalue(),
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{clean_stem}_chunks.zip"'},
+        )
+
+    if artifact_type == "images_zip":
+        images_dir = doc_art_dir / "images"
+        if not images_dir.exists():
+            raise HTTPException(status_code=404, detail="Images directory not found.")
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for root, _, files in os.walk(images_dir):
+                for f in files:
+                    fp = Path(root) / f
+                    arcname = fp.relative_to(images_dir)
+                    zf.write(fp, arcname)
+        return Response(
+            content=buf.getvalue(),
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{clean_stem}_images.zip"'},
+        )
+
+    if artifact_type not in artifact_map:
+        raise HTTPException(status_code=400, detail=f"Invalid artifact type '{artifact_type}'. Allowed types: {list(artifact_map.keys())} or chunks_zip, images_zip.")
+
+    fname, mtype = artifact_map[artifact_type]
+    file_path = doc_art_dir / fname
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail=f"Artifact file '{fname}' not found.")
+
+    return Response(
+        content=file_path.read_bytes(),
+        media_type=mtype,
+        headers={"Content-Disposition": f'attachment; filename="{clean_stem}_{Path(fname).name}"'},
+    )
 
 
 @router.get("/{document_id}")

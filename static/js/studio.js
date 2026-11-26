@@ -602,15 +602,45 @@ const Studio = {
     try {
       const data = await this.api(`/api/documents/${docId}/artifacts`);
       this.state.currentArtifacts = data;
+
+      const pathTextEl = document.getElementById("artifacts-modal-path-text");
+      if (pathTextEl) {
+        if (data.artifact_directory) {
+          pathTextEl.innerText = `📁 Persisted on Disk: ${data.artifact_directory}`;
+        } else {
+          pathTextEl.innerText = `📁 Persisted in Memory/Storage Index`;
+        }
+      }
+
       this.showArtifactTab(this.state.activeArtifactTab || "tab-markdown");
     } catch (e) {
       if (contentEl) contentEl.innerHTML = `<div class="text-rose-400 py-6 text-center">Failed to load artifacts: ${e.message}</div>`;
     }
   },
 
+  toggleArtifactDownloadMenu() {
+    const m = document.getElementById("artifact-download-menu");
+    if (m) m.classList.toggle("hidden");
+  },
+
+  downloadCurrentArtifact(artType) {
+    const m = document.getElementById("artifact-download-menu");
+    if (m) m.classList.add("hidden");
+    const doc = this.state.currentArtifacts;
+    if (!doc || !doc.document_id) {
+      alert("No document selected.");
+      return;
+    }
+    const token = this.getAuthToken();
+    const url = `/api/documents/${doc.document_id}/artifacts/download/${artType}?token=${encodeURIComponent(token)}`;
+    window.open(url, "_blank");
+  },
+
   closeArtifactsModal() {
     const modal = document.getElementById("artifacts-modal");
     if (modal) modal.classList.add("hidden");
+    const m = document.getElementById("artifact-download-menu");
+    if (m) m.classList.add("hidden");
   },
 
   showArtifactTab(tabId) {
