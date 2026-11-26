@@ -1,130 +1,280 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" class="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Enterprise MD Studio — Document Intelligence & Evaluation</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    }
+  </script>
   <link rel="stylesheet" href="/static/css/studio.css">
 </head>
-<body>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans antialiased">
 
-  <!-- Sidebar -->
-  <aside class="sidebar">
-    <div class="brand">
-      <div class="brand-logo">MD</div>
-      <div class="brand-text">
-        <h2>MD Studio</h2>
-        <span>Enterprise Intelligence</span>
+  <!-- Top Header Navigation -->
+  <header class="bg-slate-900 border-b border-slate-800 px-6 py-3 flex items-center justify-between sticky top-0 z-40">
+    <div class="flex items-center space-x-4">
+      <div class="flex items-center space-x-2">
+        <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white shadow-lg">MD</div>
+        <span class="text-lg font-bold tracking-tight text-white">MD Studio</span>
+        <span class="text-xs bg-indigo-900/60 text-indigo-300 border border-indigo-700/50 px-2 py-0.5 rounded-full font-medium">Enterprise v1.0</span>
+      </div>
+      <div class="h-5 w-px bg-slate-800"></div>
+      <div class="flex items-center space-x-2">
+        <span class="text-xs text-slate-400">Tenant:</span>
+        <select id="tenant-select" onchange="Studio.switchTenant(this.value)" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+          <option value="tenant-enterprise">Enterprise Production</option>
+        </select>
+        <button onclick="Studio.openCreateTenantModal()" class="text-xs bg-slate-800 hover:bg-slate-700 text-indigo-400 border border-indigo-500/30 px-2 py-1.5 rounded-md flex items-center space-x-1 transition">
+          <span>+ New Tenant</span>
+        </button>
       </div>
     </div>
 
-    <ul class="nav-menu">
-      <li class="nav-item active" data-view="dashboard">
-        <span class="nav-icon">📊</span>
-        <span>Dashboard</span>
-      </li>
-      <li class="nav-item" data-view="documents">
-        <span class="nav-icon">📁</span>
-        <span>Documents</span>
-      </li>
-      <li class="nav-item" data-view="graph">
-        <span class="nav-icon">🕸️</span>
-        <span>Knowledge Graph</span>
-      </li>
-      <li class="nav-item" data-view="chat">
-        <span class="nav-icon">💬</span>
-        <span>AI Chat</span>
-      </li>
-      <li class="nav-item" data-view="evaluation">
-        <span class="nav-icon">⚖️</span>
-        <span>Evaluation & Bench</span>
-      </li>
-      <li class="nav-item" data-view="tenants">
-        <span class="nav-icon">🏢</span>
-        <span>Tenants & Access</span>
-      </li>
-      <li class="nav-item" data-view="settings">
-        <span class="nav-icon">⚙️</span>
-        <span>Settings</span>
-      </li>
-    </ul>
-
-    <div class="sidebar-footer">
-      <span>v1.0.0 Enterprise</span>
-      <span style="color: var(--accent-success);">● Healthy</span>
+    <div class="flex items-center space-x-3">
+      <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-950 text-emerald-400 border border-emerald-800/60">
+        <span class="w-1.5 h-1.5 mr-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
+        Zero-Network Offline
+      </span>
+      <div class="flex items-center space-x-2 bg-slate-800/80 border border-slate-700/80 rounded-lg px-3 py-1 text-xs">
+        <div class="w-5 h-5 rounded-full bg-indigo-700 flex items-center justify-center text-white font-bold text-[10px]">A</div>
+        <span class="text-slate-200 font-medium">Enterprise Admin</span>
+      </div>
     </div>
-  </aside>
+  </header>
 
-  <!-- Main Content Wrapper -->
-  <div class="app-main">
-    <header class="top-header">
-      <div class="header-left">
-        <h1 class="view-title" id="current-view-title">Dashboard</h1>
-        <div class="tenant-selector">
-          <span style="font-size: 12px; color: var(--text-dim);">Tenant:</span>
-          <select id="tenant-select" class="tenant-select">
-            <option value="tenant-enterprise">Enterprise Production</option>
+  <div class="flex flex-1 overflow-hidden">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0">
+      <div class="p-4 space-y-1">
+        <a href="/dashboard" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium bg-indigo-600 text-white shadow-md">
+          <span class="text-base">📊</span>
+          <span>Dashboard</span>
+        </a>
+        <a href="/documents" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <span class="text-base">📁</span>
+          <span>Documents & Batch</span>
+        </a>
+        <a href="/graph" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <span class="text-base">🕸️</span>
+          <span>Knowledge Graph</span>
+        </a>
+        <a href="/chat" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <span class="text-base">💬</span>
+          <span>AI Chat Engine</span>
+        </a>
+        <a href="/evaluation" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <span class="text-base">⚖️</span>
+          <span>Evaluation & Bench</span>
+        </a>
+        <a href="/tenants" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <span class="text-base">🏢</span>
+          <span>Tenants & Access</span>
+        </a>
+        <a href="/settings" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <span class="text-base">⚙️</span>
+          <span>Settings</span>
+        </a>
+      </div>
+
+      <div class="p-4 border-t border-slate-800/80 text-xs text-slate-500 flex items-center justify-between">
+        <span>Engine: v0.15.0</span>
+        <span class="text-emerald-400 flex items-center">● Ready</span>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="app-main flex-1 overflow-y-auto p-8 space-y-8 bg-slate-950">
+      
+      <!-- Page Header -->
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800/80 pb-6">
+        <div>
+          <h1 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
+            <span>Enterprise MD Studio</span>
+          </h1>
+          <p class="text-sm text-slate-400 mt-1">Real-time status of document pipelines, semantic chunks, tables, and topological knowledge graph.</p>
+        </div>
+        <div class="flex items-center space-x-3">
+          <a href="/documents" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm flex items-center space-x-1.5 transition">
+            <span>+ Ingest Documents</span>
+          </a>
+          <a href="/chat" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold px-4 py-2 rounded-lg shadow-sm transition">
+            <span>Start Chat Turn</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Live Key Performance Metrics -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5" id="dashboard-stats-grid">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-400 text-xs font-medium uppercase tracking-wider">
+            <span>Ingested Documents</span>
+            <span class="text-base text-indigo-400">📁</span>
+          </div>
+          <div class="text-3xl font-extrabold text-white mt-2" id="metric-docs">-</div>
+          <div class="text-xs text-slate-400 mt-1" id="metric-chunks">- Semantic Chunks</div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-400 text-xs font-medium uppercase tracking-wider">
+            <span>Extracted Tables</span>
+            <span class="text-base text-indigo-400">📊</span>
+          </div>
+          <div class="text-3xl font-extrabold text-white mt-2" id="metric-tables">-</div>
+          <div class="text-xs text-slate-400 mt-1">Preserved Structured Rows & Columns</div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-400 text-xs font-medium uppercase tracking-wider">
+            <span>OCR Images & Operations</span>
+            <span class="text-base text-indigo-400">🖼️</span>
+          </div>
+          <div class="text-3xl font-extrabold text-white mt-2" id="metric-images">-</div>
+          <div class="text-xs text-slate-400 mt-1" id="metric-ocr">- OCR Invocations</div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm">
+          <div class="flex items-center justify-between text-slate-400 text-xs font-medium uppercase tracking-wider">
+            <span>Knowledge Graph Nodes</span>
+            <span class="text-base text-indigo-400">🕸️</span>
+          </div>
+          <div class="text-3xl font-extrabold text-white mt-2" id="metric-nodes">-</div>
+          <div class="text-xs text-slate-400 mt-1" id="metric-edges">- Topological Edges</div>
+        </div>
+      </div>
+
+      <!-- Supported Document Formats Grid -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-6">
+        <h3 class="text-sm font-semibold text-white tracking-wide uppercase mb-4 flex items-center gap-2">
+          <span>Supported File Formats & Intelligence Pipeline</span>
+        </h3>
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 text-center">
+          <div class="bg-slate-800/60 border border-slate-700/60 rounded-lg p-3">
+            <span class="text-xs font-bold text-red-400 block">PDF</span>
+            <span class="text-[11px] text-slate-400 mt-1 block">Pages & OCR</span>
+          </div>
+          <div class="bg-slate-800/60 border border-slate-700/60 rounded-lg p-3">
+            <span class="text-xs font-bold text-blue-400 block">DOCX / DOC</span>
+            <span class="text-[11px] text-slate-400 mt-1 block">XML Paragraphs</span>
+          </div>
+          <div class="bg-slate-800/60 border border-slate-700/60 rounded-lg p-3">
+            <span class="text-xs font-bold text-orange-400 block">PPTX / PPT</span>
+            <span class="text-[11px] text-slate-400 mt-1 block">Slide Carousels</span>
+          </div>
+          <div class="bg-slate-800/60 border border-slate-700/60 rounded-lg p-3">
+            <span class="text-xs font-bold text-emerald-400 block">XLSX / XLS</span>
+            <span class="text-[11px] text-slate-400 mt-1 block">Sheet Tables</span>
+          </div>
+          <div class="bg-slate-800/60 border border-slate-700/60 rounded-lg p-3">
+            <span class="text-xs font-bold text-purple-400 block">IMAGES</span>
+            <span class="text-[11px] text-slate-400 mt-1 block">PNG / JPG / TIFF</span>
+          </div>
+          <div class="bg-slate-800/60 border border-slate-700/60 rounded-lg p-3">
+            <span class="text-xs font-bold text-teal-400 block">CSV / TSV</span>
+            <span class="text-[11px] text-slate-400 mt-1 block">Data Matrices</span>
+          </div>
+          <div class="bg-slate-800/60 border border-slate-700/60 rounded-lg p-3">
+            <span class="text-xs font-bold text-indigo-400 block">MD / TXT</span>
+            <span class="text-[11px] text-slate-400 mt-1 block">Native Markdown</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Engine Architecture & Security Guarantee -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-3">
+          <div class="flex items-center justify-between">
+            <h4 class="text-base font-semibold text-white">Hybrid Retrieval Engine</h4>
+            <span class="text-xs px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800">Reciprocal Rank Fusion</span>
+          </div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Combines BM25 exact lexical matching with dense semantic embeddings (384-dimensional cosine distance). Merged with topological Knowledge Graph exploration to assemble unassailable evidence context.
+          </p>
+          <div class="flex items-center space-x-4 pt-2 text-xs text-slate-400 border-t border-slate-800">
+            <span>Cosine Similarity: <strong>Active</strong></span>
+            <span>RRF k: <strong>60</strong></span>
+            <span>Graph Traversal: <strong>Hop-2</strong></span>
+          </div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-3">
+          <div class="flex items-center justify-between">
+            <h4 class="text-base font-semibold text-white">Zero-AI Strict Offline Guarantee</h4>
+            <span class="text-xs px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800">Air-Gapped Ready</span>
+          </div>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Operates with 100% deterministic local components: pure-python XML parsing for Office documents, local OCR adapters, deterministic embeddings, and SHA-256 content deduplication. Zero mandatory cloud services.
+          </p>
+          <div class="flex items-center space-x-4 pt-2 text-xs text-slate-400 border-t border-slate-800">
+            <span>Network Outbound: <strong>Blocked</strong></span>
+            <span>Idempotency: <strong>Enforced</strong></span>
+            <span>Tenant Isolation: <strong>Strict</strong></span>
+          </div>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <!-- Shared Create Tenant Modal -->
+  <div id="create-tenant-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="text-base font-semibold text-white">Create New Tenant Context</h3>
+        <button onclick="Studio.closeCreateTenantModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-300 mb-1 font-medium">Tenant ID (alphanumeric & hyphens):</label>
+          <input type="text" id="new-tenant-id" placeholder="e.g. tenant-finance" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1 font-medium">Display Name:</label>
+          <input type="text" id="new-tenant-name" placeholder="e.g. Finance & Accounting Division" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1 font-medium">Description:</label>
+          <input type="text" id="new-tenant-desc" placeholder="e.g. Financial statements, audits, and compliance" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1 font-medium">Initial Assigned Role:</label>
+          <select id="new-tenant-role" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+            <option value="admin">Administrator (Full Access)</option>
+            <option value="editor">Editor (Read / Write)</option>
+            <option value="viewer">Viewer (Read-Only)</option>
           </select>
         </div>
       </div>
-
-      <div class="header-right">
-        <button id="theme-toggle-btn" class="theme-toggle-btn">☀️ Light</button>
-        <div class="user-badge">
-          <div class="user-avatar">A</div>
-          <span>Enterprise Admin</span>
-        </div>
-      </div>
-    </header>
-
-    <!-- 7 Views Containers -->
-    <main class="view-container active" id="view-dashboard"></main>
-    <main class="view-container" id="view-documents"></main>
-    <main class="view-container" id="view-graph"></main>
-    <main class="view-container" id="view-chat"></main>
-    <main class="view-container" id="view-evaluation"></main>
-    <main class="view-container" id="view-tenants"></main>
-    <main class="view-container" id="view-settings"></main>
-  </div>
-
-  <!-- Document Upload Modal -->
-  <div class="modal-overlay" id="upload-modal">
-    <div class="modal-dialog">
-      <div class="modal-header">
-        <h3 style="font-size: 15px;">Ingest Document</h3>
-        <button class="btn btn-outline btn-sm" onclick="Studio.closeUploadModal()">✕</button>
-      </div>
-      <div class="modal-body">
-        <div style="margin-bottom: 12px;">
-          <label style="display: block; font-size: 12px; margin-bottom: 4px;">Filename:</label>
-          <input type="text" id="upload-filename" class="chat-input" placeholder="e.g. system_spec.md" style="width: 100%;" />
-        </div>
-        <div>
-          <label style="display: block; font-size: 12px; margin-bottom: 4px;">Document Content (Markdown / Text / Tables):</label>
-          <textarea id="upload-content" class="chat-input" rows="8" placeholder="Paste markdown, table syntax, or image references..." style="width: 100%; resize: vertical;"></textarea>
-        </div>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-outline" onclick="Studio.closeUploadModal()">Cancel</button>
-        <button class="btn btn-primary" onclick="Studio.handleTextUpload()">Ingest & Reconcile</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Document Details Modal -->
-  <div class="modal-overlay" id="details-modal">
-    <div class="modal-dialog" style="width: 850px;">
-      <div class="modal-header">
-        <h3 style="font-size: 15px;">Document Inspection</h3>
-        <button class="btn btn-outline btn-sm" onclick="Studio.closeDetailsModal()">✕</button>
-      </div>
-      <div class="modal-body" id="details-modal-body"></div>
-      <div class="modal-footer">
-        <button class="btn btn-primary" onclick="Studio.closeDetailsModal()">Close</button>
+      <div class="flex items-center justify-end space-x-3 pt-3 border-t border-slate-800">
+        <button onclick="Studio.closeCreateTenantModal()" class="px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200">Cancel</button>
+        <button onclick="Studio.submitCreateTenant()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-4 py-1.5 rounded-lg transition">Create Tenant</button>
       </div>
     </div>
   </div>
 
   <script src="/static/js/studio.js"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", async () => {
+      await Studio.init();
+      await Studio.loadDashboardStats();
+    });
+  </script>
 </body>
 </html>

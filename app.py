@@ -66,13 +66,62 @@ def health_check():
     }
 
 
+def _serve_template(name: str) -> HTMLResponse:
+    tpl_file = BASE_DIR / "templates" / name
+    if tpl_file.exists():
+        return HTMLResponse(content=tpl_file.read_text(encoding="utf-8"))
+    idx_file = BASE_DIR / "templates" / "index.html"
+    if idx_file.exists():
+        return HTMLResponse(content=idx_file.read_text(encoding="utf-8"))
+    return HTMLResponse(content="<h1>Enterprise MD Studio</h1><div class='app-main'><p>Loading...</p></div>")
+
+
 @app.get("/", response_class=HTMLResponse)
 def index_page():
-    """Serves the main Enterprise MD Studio Single Page Application."""
-    index_file = BASE_DIR / "templates" / "index.html"
-    if index_file.exists():
-        return HTMLResponse(content=index_file.read_text(encoding="utf-8"))
-    return HTMLResponse(content="<h1>Enterprise MD Studio UI</h1><p>Template loading...</p>")
+    """Serves the main Enterprise MD Studio Dashboard."""
+    return _serve_template("dashboard.html")
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard_page():
+    """Serves the Dashboard analytics and metrics page."""
+    return _serve_template("dashboard.html")
+
+
+@app.get("/documents", response_class=HTMLResponse)
+def documents_page():
+    """Serves the Multi-Document Ingestion and Step Logs page."""
+    return _serve_template("documents.html")
+
+
+@app.get("/graph", response_class=HTMLResponse)
+def graph_page():
+    """Serves the Knowledge Graph Explorer and Node Inspector page."""
+    return _serve_template("graph.html")
+
+
+@app.get("/chat", response_class=HTMLResponse)
+def chat_page():
+    """Serves the Multi-turn Grounded AI Chat page."""
+    return _serve_template("chat.html")
+
+
+@app.get("/evaluation", response_class=HTMLResponse)
+def evaluation_page():
+    """Serves the Evaluation Benchmark and Regression Testing page."""
+    return _serve_template("evaluation.html")
+
+
+@app.get("/tenants", response_class=HTMLResponse)
+def tenants_page():
+    """Serves the Tenants & Access Control Management page."""
+    return _serve_template("tenants.html")
+
+
+@app.get("/settings", response_class=HTMLResponse)
+def settings_page():
+    """Serves the Studio Configuration & Security Settings page."""
+    return _serve_template("settings.html")
 
 
 if __name__ == "__main__":

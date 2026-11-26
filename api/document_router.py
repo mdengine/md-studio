@@ -137,6 +137,102 @@ async def upload_binary_file(
     }
 
 
+@router.post("/upload-batch")
+async def upload_batch_documents(
+    files: List[UploadFile] = File(...),
+    user: UserContext = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Uploads and ingests multiple document files with format validation and step logs."""
+    results = []
+    succeeded = 0
+    failed = 0
+
+    for file in files:
+        raw_name = file.filename or "uploaded_file"
+        clean_filename = sanitize_filename(raw_name)
+        if not clean_filename:
+            results.append({
+                "filename": raw_name,
+                "status": "failed",
+                "error": "Invalid filename: path traversal sequences or illegal names are prohibited.",
+            })
+            failed += 1
+            continue
+
+        ext = ("." + clean_filename.split(".")[-1].lower()) if "." in clean_filename else ""
+        if ext not in ALLOWED_EXTENSIONS:
+            results.append({
+                "filename": clean_filename,
+                "status": "failed",
+                "error": f"Unsupported format '{ext}'. Allowed formats: {sorted(list(ALLOWED_EXTENSIONS))}",
+            })
+            failed += 1
+            continue
+
+        file_bytes = await file.read()
+        if len(file_bytes) > MAX_UPLOAD_SIZE_MB * 1024 * 1024:
+            results.append({
+                "filename": clean_filename,
+                "status": "failed",
+                "error": f"File exceeds maximum size limit of {MAX_UPLOAD_SIZE_MB}MB.",
+            })
+            failed += 1
+            continue
+
+        try:
+            try:
+                raw_text = file_bytes.decode("utf-8")
+            except UnicodeDecodeError:
+                raw_text = f"# Document: {clean_filename}\n\nBinary file successfully received ({len(file_bytes)} bytes).\n"
+
+            doc = document_service.ingest_document(
+                filename=clean_filename,
+                content=raw_text,
+                tenant_id=user.tenant_id,
+                file_bytes=file_bytes,
+            )
+            results.append({
+                "filename": clean_filename,
+                "status": "succeeded",
+                "document": doc.to_dict(),
+                "processing_logs": doc.processing_logs,
+            })
+            succeeded += 1
+        except Exception as exc:
+            results.append({
+                "filename": clean_filename,
+                "status": "failed",
+                "error": str(exc),
+            })
+            failed += 1
+
+    return {
+        "message": f"Batch upload completed. {succeeded} succeeded, {failed} failed.",
+        "total": len(files),
+        "succeeded": succeeded,
+        "failed": failed,
+        "results": results,
+    }
+
+
+@router.get("/{document_id}/logs")
+def get_document_logs(
+    document_id: str,
+    user: UserContext = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Retrieves step-by-step processing and enrichment audit logs for a document."""
+    doc = document_service.get_document(document_id, user.tenant_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found.")
+
+    return {
+        "document_id": document_id,
+        "filename": doc.filename,
+        "status": doc.status,
+        "processing_logs": doc.processing_logs or [],
+    }
+
+
 @router.get("/{document_id}")
 def get_document_details(
     document_id: str,

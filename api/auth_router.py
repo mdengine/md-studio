@@ -2,11 +2,18 @@ from __future__ import annotations
 
 """Authentication and Tenant Switching API Router."""
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from auth import UserContext, get_current_user, switch_user_tenant, token_manager
+from auth import (
+    UserContext,
+    create_tenant,
+    get_all_tenants,
+    get_current_user,
+    switch_user_tenant,
+    token_manager,
+)
 from config import AVAILABLE_TENANTS, DEFAULT_TOKEN_TTL_SECONDS
 
 
@@ -15,6 +22,13 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 class TenantSwitchRequest(BaseModel):
     tenant_id: str
+
+
+class CreateTenantRequest(BaseModel):
+    tenant_id: str
+    name: str
+    description: Optional[str] = ""
+    role: Optional[str] = "admin"
 
 
 class TokenGenerateRequest(BaseModel):
@@ -31,15 +45,58 @@ class TokenActionRequest(BaseModel):
 @router.get("/me")
 def get_user_session(user: UserContext = Depends(get_current_user)) -> Dict[str, Any]:
     """Returns current authenticated user session and tenant."""
+    all_tenants = get_all_tenants()
     return {
         "user_id": user.user_id,
         "username": user.username,
         "tenant_id": user.tenant_id,
         "role": user.role,
         "available_tenants": [
-            t for t in AVAILABLE_TENANTS if t["tenant_id"] in user.allowed_tenants
+            t for t in all_tenants if t["tenant_id"] in user.allowed_tenants
         ],
     }
+
+
+@router.get("/tenants")
+def list_tenants(user: UserContext = Depends(get_current_user)) -> Dict[str, Any]:
+    """Lists all registered tenants with access indicators."""
+    all_tenants = get_all_tenants()
+    return {
+        "total": len(all_tenants),
+        "current_tenant": user.tenant_id,
+        "tenants": [
+            {
+                **t,
+                "has_access": t["tenant_id"] in user.allowed_tenants,
+                "is_current": t["tenant_id"] == user.tenant_id,
+            }
+            for t in all_tenants
+        ],
+    }
+
+
+@router.post("/tenants")
+def create_new_tenant(
+    req: CreateTenantRequest,
+    user: UserContext = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Dynamically creates a new tenant (Admin only or authorized users)."""
+    if user.role != "admin":
+        raise HTTPException(status_code=403, detail="Only admin role can create new tenants.")
+    try:
+        tenant_rec = create_tenant(
+            tenant_id=req.tenant_id,
+            name=req.name,
+            description=req.description or "",
+            role=req.role or "admin",
+            creator_user_id=user.user_id,
+        )
+        return {
+            "message": f"Tenant '{req.tenant_id}' created successfully.",
+            "tenant": tenant_rec,
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.post("/switch-tenant")

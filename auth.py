@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 import hashlib
+import json
 import logging
+import re
 import secrets
 import threading
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
 from fastapi import Header, HTTPException, Request, status
 
-from config import AVAILABLE_TENANTS, DEFAULT_TENANT, DEFAULT_TOKEN_TTL_SECONDS, STUDIO_ENV
+from config import AVAILABLE_TENANTS, DEFAULT_TENANT, DEFAULT_TOKEN_TTL_SECONDS, STORAGE_DIR, STUDIO_ENV
 
 logger = logging.getLogger("md-studio.auth")
 
@@ -197,6 +199,85 @@ _ACTIVE_SESSIONS: Dict[str, UserContext] = {
     )
 }
 
+DYNAMIC_TENANTS_CACHE: List[Dict[str, Any]] = list(AVAILABLE_TENANTS)
+
+
+def get_all_tenants() -> List[Dict[str, Any]]:
+    """Returns all available tenants (built-in + dynamically created from storage)."""
+    global DYNAMIC_TENANTS_CACHE
+    tenants_file = STORAGE_DIR / "tenants.json"
+    if tenants_file.exists():
+        try:
+            stored = json.loads(tenants_file.read_text(encoding="utf-8"))
+            known_ids = {t["tenant_id"] for t in DYNAMIC_TENANTS_CACHE}
+            for t in stored:
+                if t["tenant_id"] not in known_ids:
+                    DYNAMIC_TENANTS_CACHE.append(t)
+                    known_ids.add(t["tenant_id"])
+        except Exception as e:
+            logger.warning("Failed to load dynamic tenants: %s", e)
+    return list(DYNAMIC_TENANTS_CACHE)
+
+
+def create_tenant(
+    tenant_id: str,
+    name: str,
+    description: str = "",
+    role: str = "admin",
+    creator_user_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Dynamically creates a new tenant, persists to disk, and grants access to creator."""
+    clean_id = tenant_id.strip().lower()
+    if not re.match(r"^[a-z0-9_-]{3,40}$", clean_id):
+        raise ValueError("Invalid tenant_id format. Must be 3-40 alphanumeric characters, hyphens, or underscores.")
+
+    all_t = get_all_tenants()
+    for t in all_t:
+        if t["tenant_id"] == clean_id:
+            raise ValueError(f"Tenant '{clean_id}' already exists.")
+
+    rec = {
+        "tenant_id": clean_id,
+        "name": name.strip(),
+        "description": description.strip(),
+        "role": role,
+        "created_at": time.time(),
+    }
+    DYNAMIC_TENANTS_CACHE.append(rec)
+
+    # Persist to STORAGE_DIR / "tenants.json" atomically
+    try:
+        tenants_file = STORAGE_DIR / "tenants.json"
+        STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp_file = STORAGE_DIR / f"tenants.json.tmp.{secrets.token_hex(4)}"
+        tmp_file.write_text(json.dumps(DYNAMIC_TENANTS_CACHE, indent=2), encoding="utf-8")
+        tmp_file.replace(tenants_file)
+    except Exception as e:
+        logger.warning("Could not persist tenants: %s", e)
+
+    # Grant access to creator and default admin
+    uids_to_update = set()
+    if creator_user_id:
+        uids_to_update.add(creator_user_id)
+    uids_to_update.add("usr_admin_01")
+
+    for uid in uids_to_update:
+        if uid in USER_DIRECTORY:
+            if clean_id not in USER_DIRECTORY[uid]["allowed_tenants"]:
+                USER_DIRECTORY[uid]["allowed_tenants"].append(clean_id)
+            USER_DIRECTORY[uid]["roles"][clean_id] = role
+
+    # Update active session if present
+    if "default_session" in _ACTIVE_SESSIONS:
+        if clean_id not in _ACTIVE_SESSIONS["default_session"].allowed_tenants:
+            _ACTIVE_SESSIONS["default_session"].allowed_tenants.append(clean_id)
+
+    # Auto-initialize tenant storage directory
+    t_storage = STORAGE_DIR / clean_id
+    t_storage.mkdir(parents=True, exist_ok=True)
+
+    return rec
+
 
 def get_current_user(
     x_tenant_id: Optional[str] = Header(None, alias="X-Tenant-ID"),
@@ -250,7 +331,7 @@ def get_current_user(
         )
 
     allowed = user_info.get("allowed_tenants", [])
-    valid_tenants = {t["tenant_id"]: t for t in AVAILABLE_TENANTS}
+    valid_tenants = {t["tenant_id"]: t for t in get_all_tenants()}
 
     # Step 2: Target tenant resolution
     target_tenant = x_tenant_id if x_tenant_id is not None else _ACTIVE_SESSIONS["default_session"].tenant_id
@@ -283,7 +364,7 @@ def get_current_user(
 
 def switch_user_tenant(tenant_id: str, session_key: str = "default_session") -> UserContext:
     """Switches active session tenant server-side with strict membership validation."""
-    valid_tenants = {t["tenant_id"]: t for t in AVAILABLE_TENANTS}
+    valid_tenants = {t["tenant_id"]: t for t in get_all_tenants()}
     if tenant_id not in valid_tenants:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

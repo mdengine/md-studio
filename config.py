@@ -22,7 +22,11 @@ for d in (DATA_DIR, UPLOAD_DIR, STORAGE_DIR, CACHE_DIR):
 
 STUDIO_ENV = os.environ.get("STUDIO_ENV", "development").lower()
 DEFAULT_TENANT = os.environ.get("STUDIO_DEFAULT_TENANT", "tenant-enterprise")
-ALLOWED_EXTENSIONS: Set[str] = {".pdf", ".docx", ".pptx", ".md", ".txt"}
+ALLOWED_EXTENSIONS: Set[str] = {
+    ".pdf", ".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls",
+    ".png", ".jpg", ".jpeg", ".tiff", ".bmp", ".webp",
+    ".md", ".txt", ".json", ".csv"
+}
 MAX_UPLOAD_SIZE_MB = int(os.environ.get("STUDIO_MAX_UPLOAD_SIZE_MB", "50"))
 MAX_UPLOAD_SIZE_BYTES = MAX_UPLOAD_SIZE_MB * 1024 * 1024
 DEFAULT_TOKEN_TTL_SECONDS = int(os.environ.get("STUDIO_TOKEN_TTL_SECONDS", "86400"))  # 24 hours

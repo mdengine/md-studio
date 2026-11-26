@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Enterprise MD Studio — Documents & Batch Pipeline</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <link rel="stylesheet" href="/static/css/studio.css">
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans antialiased">
+
+  <!-- Top Header Navigation -->
+  <header class="bg-slate-900 border-b border-slate-800 px-6 py-3 flex items-center justify-between sticky top-0 z-40">
+    <div class="flex items-center space-x-4">
+      <div class="flex items-center space-x-2">
+        <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white shadow-lg">MD</div>
+        <span class="text-lg font-bold tracking-tight text-white">MD Studio</span>
+        <span class="text-xs bg-indigo-900/60 text-indigo-300 border border-indigo-700/50 px-2 py-0.5 rounded-full font-medium">Enterprise v1.0</span>
+      </div>
+      <div class="h-5 w-px bg-slate-800"></div>
+      <div class="flex items-center space-x-2">
+        <span class="text-xs text-slate-400">Tenant:</span>
+        <select id="tenant-select" onchange="Studio.switchTenant(this.value)" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+          <option value="tenant-enterprise">Enterprise Production</option>
+        </select>
+        <button onclick="Studio.openCreateTenantModal()" class="text-xs bg-slate-800 hover:bg-slate-700 text-indigo-400 border border-indigo-500/30 px-2 py-1.5 rounded-md flex items-center space-x-1 transition">
+          <span>+ New Tenant</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="flex items-center space-x-3">
+      <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-950 text-emerald-400 border border-emerald-800/60">
+        <span class="w-1.5 h-1.5 mr-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
+        Zero-Network Offline
+      </span>
+      <div class="flex items-center space-x-2 bg-slate-800/80 border border-slate-700/80 rounded-lg px-3 py-1 text-xs">
+        <div class="w-5 h-5 rounded-full bg-indigo-700 flex items-center justify-center text-white font-bold text-[10px]">A</div>
+        <span class="text-slate-200 font-medium">Enterprise Admin</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="flex flex-1 overflow-hidden">
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0">
+      <div class="p-4 space-y-1">
+        <a href="/dashboard" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <span class="text-base">📊</span>
+          <span>Dashboard</span>
+        </a>
+        <a href="/documents" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium bg-indigo-600 text-white shadow-md">
+          <span class="text-base">📁</span>
+          <span>Documents & Batch</span>
+        </a>
+        <a href="/graph" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <span class="text-base">🕸️</span>
+          <span>Knowledge Graph</span>
+        </a>
+        <a href="/chat" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <span class="text-base">💬</span>
+          <span>AI Chat Engine</span>
+        </a>
+        <a href="/evaluation" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <span class="text-base">⚖️</span>
+          <span>Evaluation & Bench</span>
+        </a>
+        <a href="/tenants" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <span class="text-base">🏢</span>
+          <span>Tenants & Access</span>
+        </a>
+        <a href="/settings" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
+          <span class="text-base">⚙️</span>
+          <span>Settings</span>
+        </a>
+      </div>
+
+      <div class="p-4 border-t border-slate-800/80 text-xs text-slate-500 flex items-center justify-between">
+        <span>Engine: v0.15.0</span>
+        <span class="text-emerald-400 flex items-center">● Ready</span>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="app-main flex-1 overflow-y-auto p-8 space-y-8 bg-slate-950">
+      
+      <!-- Page Header -->
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800/80 pb-6">
+        <div>
+          <h1 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
+            <span>Document Ingestion & Batch Intelligence</span>
+          </h1>
+          <p class="text-sm text-slate-400 mt-1">
+            Upload single or multiple files (PDF, DOCX, PPTX, XLSX, Images, CSV, MD). View real-time step-by-step pipeline execution logs.
+          </p>
+        </div>
+        <div class="flex items-center space-x-3">
+          <button onclick="Studio.openUploadModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold px-4 py-2 rounded-lg shadow-sm transition">
+            <span>+ Paste Markdown Text</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Multiple Document Drag & Drop / Batch Queue Card -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-sm space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-semibold text-white flex items-center gap-2">
+            <span>Multi-File Ingestion Dropzone</span>
+            <span class="text-xs bg-slate-800 text-indigo-400 border border-indigo-500/30 px-2 py-0.5 rounded-full font-medium">Batch Ingestion</span>
+          </h3>
+          <span class="text-xs text-slate-400">PDF, DOCX, PPTX, XLSX, PNG, JPG, CSV, MD, TXT (up to 50MB per file)</span>
+        </div>
+
+        <div id="dropzone" class="border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-xl p-8 text-center cursor-pointer bg-slate-950/40 hover:bg-slate-900/40 transition">
+          <input type="file" id="batch-file-input" multiple class="hidden" onchange="Studio.handleBatchFilesSelected(event)" accept=".pdf,.docx,.doc,.pptx,.ppt,.xlsx,.xls,.png,.jpg,.jpeg,.tiff,.bmp,.webp,.csv,.md,.txt,.json">
+          <div class="flex flex-col items-center justify-center space-y-2 pointer-events-none">
+            <div class="w-12 h-12 rounded-full bg-indigo-950/80 border border-indigo-800/60 flex items-center justify-center text-indigo-400 text-xl">
+              📂
+            </div>
+            <div class="text-sm font-semibold text-white">Click or drag & drop multiple documents here</div>
+            <div class="text-xs text-slate-400">Files will be queued for concurrent extraction, OCR, table parsing, and knowledge graph reconciliation</div>
+          </div>
+        </div>
+
+        <!-- Selected Files Queue -->
+        <div id="batch-queue-container" class="hidden space-y-3 pt-3 border-t border-slate-800">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-semibold text-slate-200" id="batch-queue-count">Queued Documents (0)</span>
+            <div class="space-x-2">
+              <button onclick="Studio.clearBatchQueue()" class="text-slate-400 hover:text-slate-200">Clear All</button>
+              <button onclick="Studio.startBatchUpload()" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-4 py-1.5 rounded-lg shadow-sm transition">
+                ⚡ Process Batch with Real-Time Logs
+              </button>
+            </div>
+          </div>
+          <div class="max-h-48 overflow-y-auto space-y-1.5" id="batch-queue-list"></div>
+        </div>
+      </div>
+
+      <!-- Ingested Documents List Table -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-sm space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-semibold text-white">Ingested Document Repository</h3>
+            <p class="text-xs text-slate-400 mt-0.5">Documents indexed in active tenant: <span id="docs-tenant-name" class="font-medium text-slate-300">tenant-enterprise</span></p>
+          </div>
+          <button onclick="Studio.loadDocumentsTable()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg border border-slate-700 transition">
+            🔄 Refresh
+          </button>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400 uppercase text-[11px] tracking-wider bg-slate-950/60">
+                <th class="py-3 px-4 font-semibold">Document ID</th>
+                <th class="py-3 px-4 font-semibold">Filename</th>
+                <th class="py-3 px-4 font-semibold">Format</th>
+                <th class="py-3 px-4 font-semibold">Chunks</th>
+                <th class="py-3 px-4 font-semibold">Tables</th>
+                <th class="py-3 px-4 font-semibold">Images/OCR</th>
+                <th class="py-3 px-4 font-semibold">Status</th>
+                <th class="py-3 px-4 font-semibold text-right">Actions & Logs</th>
+              </tr>
+            </thead>
+            <tbody id="documents-table-body" class="divide-y divide-slate-800/60">
+              <tr>
+                <td colspan="8" class="text-center py-8 text-slate-500">Loading documents...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <!-- Live Step-by-Step Processing Modal -->
+  <div id="step-logs-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-2xl w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <h3 class="text-base font-semibold text-white flex items-center gap-2">
+            <span>Pipeline Execution & Step Logs</span>
+            <span id="log-modal-doc-status" class="text-[11px] bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full font-medium">COMPLETED</span>
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5" id="log-modal-doc-name">Document: system_spec.md</p>
+        </div>
+        <button onclick="Studio.closeStepLogsModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+
+      <!-- 8-Phase Visual Step Tracker -->
+      <div class="grid grid-cols-4 gap-2 text-[10px]" id="modal-step-chips">
+        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">1. Validation</div>
+        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">2. Conversion</div>
+        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">3. OCR Text</div>
+        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">4. Tables</div>
+        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">5. Chunking</div>
+        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">6. Dual Index</div>
+        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">7. Graph Sync</div>
+        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">8. Persistence</div>
+      </div>
+
+      <!-- Log Terminal Box -->
+      <div class="space-y-1.5">
+        <div class="text-[11px] font-semibold text-slate-400">Detailed Execution Audit Log:</div>
+        <div id="modal-logs-console" class="bg-slate-950 border border-slate-800 rounded-lg p-3 font-mono text-[11px] text-slate-300 h-64 overflow-y-auto space-y-1 leading-relaxed"></div>
+      </div>
+
+      <div class="flex items-center justify-end pt-3 border-t border-slate-800">
+        <button onclick="Studio.closeStepLogsModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-4 py-1.5 rounded-lg transition">Close Audit View</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Document Inspection Modal -->
+  <div id="details-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-3xl w-full p-6 shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="text-base font-semibold text-white">Document Structure & Tables Inspection</h3>
+        <button onclick="Studio.closeDetailsModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <div class="flex-1 overflow-y-auto space-y-4" id="details-modal-body"></div>
+      <div class="flex items-center justify-end pt-3 border-t border-slate-800">
+        <button onclick="Studio.closeDetailsModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-4 py-1.5 rounded-lg transition">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Single Text/Markdown Modal -->
+  <div id="upload-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="text-base font-semibold text-white">Paste Text / Markdown Content</h3>
+        <button onclick="Studio.closeUploadModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-300 mb-1 font-medium">Filename (e.g. system_spec.md):</label>
+          <input type="text" id="upload-filename" placeholder="system_spec.md" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1 font-medium">Content:</label>
+          <textarea id="upload-content" rows="8" placeholder="# System Specification..." class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"></textarea>
+        </div>
+      </div>
+      <div class="flex items-center justify-end space-x-3 pt-3 border-t border-slate-800">
+        <button onclick="Studio.closeUploadModal()" class="px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200">Cancel</button>
+        <button onclick="Studio.handleTextUpload()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-4 py-1.5 rounded-lg transition">Ingest & Reconcile</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared Create Tenant Modal -->
+  <div id="create-tenant-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="text-base font-semibold text-white">Create New Tenant Context</h3>
+        <button onclick="Studio.closeCreateTenantModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-300 mb-1 font-medium">Tenant ID (alphanumeric & hyphens):</label>
+          <input type="text" id="new-tenant-id" placeholder="e.g. tenant-finance" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1 font-medium">Display Name:</label>
+          <input type="text" id="new-tenant-name" placeholder="e.g. Finance & Accounting Division" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1 font-medium">Description:</label>
+          <input type="text" id="new-tenant-desc" placeholder="e.g. Financial statements, audits, and compliance" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+        </div>
+        <div>
+          <label class="block text-slate-300 mb-1 font-medium">Initial Assigned Role:</label>
+          <select id="new-tenant-role" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+            <option value="admin">Administrator (Full Access)</option>
+            <option value="editor">Editor (Read / Write)</option>
+            <option value="viewer">Viewer (Read-Only)</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex items-center justify-end space-x-3 pt-3 border-t border-slate-800">
+        <button onclick="Studio.closeCreateTenantModal()" class="px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200">Cancel</button>
+        <button onclick="Studio.submitCreateTenant()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-4 py-1.5 rounded-lg transition">Create Tenant</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/js/studio.js"></script>
+  <script>
+    document.addEventListener("DOMContentLoaded", async () => {
+      await Studio.init();
+      await Studio.loadDocumentsTable();
+    });
+  </script>
+</body>
+</html>
