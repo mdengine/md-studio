@@ -15,6 +15,9 @@ const Studio = {
     queuedFiles: [],
     allGraphNodes: [],
     selectedNodeId: null,
+    currentArtifacts: null,
+    activeArtifactTab: "tab-markdown",
+    currentSearchMode: "hybrid",
   },
 
   escapeHtml(str) {
@@ -183,12 +186,14 @@ const Studio = {
   async loadDocumentsTable() {
     const tbody = document.getElementById("documents-table-body");
     const tenantLabel = document.getElementById("docs-tenant-name");
+    const countBadge = document.getElementById("docs-count-badge");
     if (tenantLabel) tenantLabel.innerText = this.state.currentTenant;
 
     if (!tbody) return;
     try {
       const data = await this.api("/api/documents/");
       const docs = data.documents;
+      if (countBadge) countBadge.innerText = `${docs.length} documents`;
 
       if (docs.length === 0) {
         tbody.innerHTML = `
@@ -219,6 +224,9 @@ const Studio = {
               <span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-950 text-emerald-400 border border-emerald-800">${d.status}</span>
             </td>
             <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+              <button onclick="Studio.viewDocumentArtifacts('${d.document_id}', '${this.escapeHtml(d.filename)}')" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[11px] font-medium shadow-sm transition">
+                📦 Artifacts
+              </button>
               <button onclick="Studio.viewStepLogs('${d.document_id}')" class="px-2.5 py-1 bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/60 rounded text-[11px] font-medium transition">
                 ⚡ Step Logs
               </button>
@@ -473,6 +481,310 @@ const Studio = {
 
   async downloadDocument(docId) {
     window.open(`/api/documents/${docId}/download`, "_blank");
+  },
+
+  // ==========================================
+  // Artifacts Inspection Modal Logic (Step 4 Verification)
+  // ==========================================
+  async viewDocumentArtifacts(docId, filename) {
+    const modal = document.getElementById("artifacts-modal");
+    const docNameEl = document.getElementById("artifacts-modal-filename");
+    const contentEl = document.getElementById("artifacts-modal-content");
+
+    if (modal) modal.classList.remove("hidden");
+    if (docNameEl) docNameEl.innerText = `Document: ${filename || docId} (${docId.slice(0, 16)}...)`;
+    if (contentEl) contentEl.innerHTML = `<div class="text-center py-10 text-slate-500">Loading pipeline artifacts...</div>`;
+
+    try {
+      const data = await this.api(`/api/documents/${docId}/artifacts`);
+      this.state.currentArtifacts = data;
+      this.showArtifactTab(this.state.activeArtifactTab || "tab-markdown");
+    } catch (e) {
+      if (contentEl) contentEl.innerHTML = `<div class="text-rose-400 py-6 text-center">Failed to load artifacts: ${e.message}</div>`;
+    }
+  },
+
+  closeArtifactsModal() {
+    const modal = document.getElementById("artifacts-modal");
+    if (modal) modal.classList.add("hidden");
+  },
+
+  showArtifactTab(tabId) {
+    this.state.activeArtifactTab = tabId;
+    const tabs = [
+      "tab-markdown",
+      "tab-images",
+      "tab-page-chunks",
+      "tab-semantic-chunks",
+      "tab-embeddings",
+      "tab-vector-index",
+      "tab-knowledge-graph",
+      "tab-pipeline-manifest",
+      "tab-file-linkage",
+    ];
+
+    tabs.forEach(t => {
+      const btn = document.getElementById(`btn-${t}`);
+      if (btn) {
+        if (t === tabId) {
+          btn.className = "px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-medium shrink-0";
+        } else {
+          btn.className = "px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 shrink-0";
+        }
+      }
+    });
+
+    const contentEl = document.getElementById("artifacts-modal-content");
+    if (!contentEl) return;
+    const art = this.state.currentArtifacts;
+    if (!art) {
+      contentEl.innerHTML = `<div class="text-center py-6 text-slate-500">No artifact data loaded.</div>`;
+      return;
+    }
+
+    if (tabId === "tab-markdown") {
+      contentEl.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between text-xs bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <span class="text-slate-300 font-semibold">1. Converted Markdown Structure</span>
+            <span class="bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded text-[10px]">${art.markdown.total_slides} Slide(s) Identified</span>
+          </div>
+          <pre class="bg-slate-950 border border-slate-800 p-4 rounded-lg text-[11px] font-mono text-slate-200 whitespace-pre-wrap max-h-96 overflow-y-auto leading-relaxed">${this.escapeHtml(art.markdown.content)}</pre>
+        </div>
+      `;
+    } else if (tabId === "tab-images") {
+      const imgs = art.images || [];
+      contentEl.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between text-xs bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <span class="text-slate-300 font-semibold">2. Extracted Visual Assets & OCR Transcripts</span>
+            <span class="bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded text-[10px]">${imgs.length} Visual Asset(s)</span>
+          </div>
+          ${imgs.length === 0 ? '<div class="text-center py-8 text-slate-500">No visual assets or OCR tags extracted in document.</div>' : `
+            <div class="space-y-3">
+              ${imgs.map((im, idx) => `
+                <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="font-semibold text-slate-200 text-xs">Image #${idx+1}: ${this.escapeHtml(im.caption || im.image_id)}</span>
+                    <span class="text-[10px] text-slate-500 font-mono">${im.path}</span>
+                  </div>
+                  <div class="bg-slate-900 border border-slate-800/80 p-2.5 rounded text-[11px]">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-1">OCR Extracted Text:</div>
+                    <div class="font-mono text-slate-300 whitespace-pre-wrap">${this.escapeHtml(im.ocr_text || "No OCR text extracted")}</div>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          `}
+        </div>
+      `;
+    } else if (tabId === "tab-page-chunks") {
+      const pages = art.page_chunks || [];
+      contentEl.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between text-xs bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <span class="text-slate-300 font-semibold">3. Standalone Slide / Page Chunks</span>
+            <span class="bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded text-[10px]">${pages.length} Slide Chunks</span>
+          </div>
+          <div class="space-y-2 max-h-96 overflow-y-auto">
+            ${pages.map(p => `
+              <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-1">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-bold text-indigo-400">Slide ${p.slide_number}</span>
+                  <span class="text-slate-500 font-mono text-[10px]">${p.chunk_id.slice(0, 16)}... | ${p.token_count} words</span>
+                </div>
+                <div class="text-[11px] text-slate-300 font-mono whitespace-pre-wrap">${this.escapeHtml(p.content_preview)}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    } else if (tabId === "tab-semantic-chunks") {
+      const sem = art.semantic_chunks || [];
+      contentEl.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between text-xs bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <span class="text-slate-300 font-semibold">4. Semantic Chunks & Security Redaction</span>
+            <span class="bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded text-[10px]">${sem.length} Chunks</span>
+          </div>
+          <div class="space-y-2 max-h-96 overflow-y-auto">
+            ${sem.map(c => `
+              <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-1">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-mono text-[11px] text-emerald-400">${c.chunk_id}</span>
+                  <span class="text-slate-500 text-[10px]">Key: ${c.semantic_key || "default"}</span>
+                </div>
+                <pre class="bg-slate-900 p-2.5 rounded text-[11px] font-mono text-slate-300 whitespace-pre-wrap overflow-x-auto">${this.escapeHtml(c.content)}</pre>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    } else if (tabId === "tab-embeddings") {
+      const emb = art.embeddings || {};
+      contentEl.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between text-xs bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <span class="text-slate-300 font-semibold">5. Neural Vector Embeddings</span>
+            <span class="bg-purple-950 text-purple-300 border border-purple-800 px-2 py-0.5 rounded text-[10px]">${emb.dimension || 384} Dimensions | ${emb.count || 0} Vectors</span>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-4 space-y-2 text-xs">
+            <div><span class="text-slate-500">Vector Dimension:</span> <strong class="text-slate-200">${emb.dimension}d float32</strong></div>
+            <div><span class="text-slate-500">Total Vectors Indexed:</span> <strong class="text-slate-200">${emb.count}</strong></div>
+            <div><span class="text-slate-500">Sample Vector Coordinates (First 5 dimensions):</span></div>
+            <pre class="bg-slate-900 p-3 rounded-lg font-mono text-emerald-400 text-xs">${JSON.stringify(emb.sample_vector_preview, null, 2)}</pre>
+          </div>
+        </div>
+      `;
+    } else if (tabId === "tab-vector-index") {
+      const vi = art.vector_index || {};
+      contentEl.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between text-xs bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <span class="text-slate-300 font-semibold">6. Vector Store & Index Records</span>
+            <span class="bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded text-[10px]">Indexed</span>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-4 space-y-2 text-xs">
+            <div><span class="text-slate-500">Store Implementation:</span> <code class="font-mono text-indigo-400">${vi.store_type}</code></div>
+            <div><span class="text-slate-500">Distance Metric:</span> <span class="text-slate-200 font-semibold">${vi.metric}</span></div>
+            <div><span class="text-slate-500">Records Registered:</span> <span class="text-slate-200 font-semibold">${vi.indexed_records}</span></div>
+            <div><span class="text-slate-500">Partition Scheme:</span> <span class="text-slate-300">Tenant-isolated memory index with atomic JSON persistence</span></div>
+          </div>
+        </div>
+      `;
+    } else if (tabId === "tab-knowledge-graph") {
+      const kg = art.knowledge_graph || {};
+      contentEl.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between text-xs bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <span class="text-slate-300 font-semibold">7. Knowledge Graph Synchronized Subgraph</span>
+            <span class="bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded text-[10px]">${kg.total_entities || 0} Entities | ${kg.total_relations || 0} Relations</span>
+          </div>
+          <div class="grid grid-cols-2 gap-3 max-h-96 overflow-y-auto">
+            <div class="space-y-1.5">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Extracted Entities:</div>
+              ${(kg.entities || []).map(e => `
+                <div class="bg-slate-950 border border-slate-800 p-2 rounded text-[11px] flex items-center justify-between">
+                  <span class="text-slate-200 font-medium">${this.escapeHtml(e.name)}</span>
+                  <span class="text-[10px] text-indigo-400 uppercase font-mono">${e.entity_type}</span>
+                </div>
+              `).join("")}
+            </div>
+            <div class="space-y-1.5">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Synchronized Relations:</div>
+              ${(kg.relations || []).map(r => `
+                <div class="bg-slate-950 border border-slate-800 p-2 rounded text-[11px] flex items-center justify-between">
+                  <span class="text-emerald-400 font-semibold">${r.relationship_type}</span>
+                  <span class="text-[10px] text-slate-500 font-mono">${(r.target_id || '').slice(0, 10)}...</span>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (tabId === "tab-pipeline-manifest") {
+      const pm = art.pipeline_manifest || {};
+      contentEl.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between text-xs bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <span class="text-slate-300 font-semibold">8. Pipeline Execution Manifest</span>
+            <span class="bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded text-[10px]">${pm.status.toUpperCase()}</span>
+          </div>
+          <pre class="bg-slate-950 border border-slate-800 p-4 rounded-lg text-[11px] font-mono text-slate-300 overflow-x-auto max-h-96">${JSON.stringify(pm, null, 2)}</pre>
+        </div>
+      `;
+    } else if (tabId === "tab-file-linkage") {
+      const flm = art.file_linkage_manifest || {};
+      contentEl.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between text-xs bg-slate-950 p-3 rounded-lg border border-slate-800">
+            <span class="text-slate-300 font-semibold">9. File Linkage & Traceability Manifest</span>
+            <span class="bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded text-[10px]">Traceability Mapped</span>
+          </div>
+          <pre class="bg-slate-950 border border-slate-800 p-4 rounded-lg text-[11px] font-mono text-slate-300 overflow-x-auto max-h-96">${JSON.stringify(flm, null, 2)}</pre>
+        </div>
+      `;
+    }
+  },
+
+  // ==========================================
+  // Document Search Logic (Step 5 Verification)
+  // ==========================================
+  setSearchMode(mode) {
+    this.state.currentSearchMode = mode;
+    ["hybrid", "exact", "semantic", "image", "slide"].forEach(m => {
+      const el = document.getElementById(`search-mode-${m}`);
+      if (el) {
+        if (m === mode) {
+          el.className = "px-2.5 py-1 rounded-md text-[11px] font-medium bg-indigo-600 text-white";
+        } else {
+          el.className = "px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-200 bg-slate-800";
+        }
+      }
+    });
+  },
+
+  applyQuickSearch(query, mode) {
+    const input = document.getElementById("doc-search-input");
+    if (input) input.value = query;
+    this.setSearchMode(mode);
+    this.runDocumentSearch();
+  },
+
+  async runDocumentSearch() {
+    const input = document.getElementById("doc-search-input");
+    const query = (input?.value || "").trim();
+    if (!query) return alert("Please enter a search query.");
+
+    const resultsContainer = document.getElementById("doc-search-results");
+    const countEl = document.getElementById("search-results-count");
+    const listEl = document.getElementById("search-results-list");
+
+    if (resultsContainer) resultsContainer.classList.remove("hidden");
+    if (countEl) countEl.innerText = "Searching indexed presentation repository...";
+    if (listEl) listEl.innerHTML = `<div class="text-xs text-slate-500 py-4 text-center">Executing query across vector store and text indices...</div>`;
+
+    try {
+      const mode = this.state.currentSearchMode || "hybrid";
+      const data = await this.api(`/api/documents/search?query=${encodeURIComponent(query)}&mode=${mode}&limit=10`);
+      const results = Array.isArray(data) ? data : (data.results || []);
+
+      if (countEl) countEl.innerText = `Results (${results.length} matches found in mode: ${mode.toUpperCase()})`;
+
+      if (results.length === 0) {
+        if (listEl) listEl.innerHTML = `<div class="text-slate-400 text-xs py-4 text-center">No matching slides or documents found for query: "${this.escapeHtml(query)}"</div>`;
+        return;
+      }
+
+      if (listEl) {
+        listEl.innerHTML = results.map(r => {
+          const matchBadge = r.match_type === "exact_match" ? "bg-emerald-950 text-emerald-400 border-emerald-800" :
+                             r.match_type === "image_ocr" ? "bg-amber-950 text-amber-400 border-amber-800" :
+                             r.match_type === "slide_content" ? "bg-indigo-950 text-indigo-400 border-indigo-800" :
+                             "bg-purple-950 text-purple-400 border-purple-800";
+
+          return `
+            <div class="bg-slate-900 border border-slate-800 hover:border-slate-700 p-3 rounded-lg text-xs space-y-1.5 transition">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-2">
+                  <span class="px-2 py-0.5 rounded text-[10px] font-bold border ${matchBadge}">${r.match_type.toUpperCase()}</span>
+                  <span class="font-semibold text-slate-200">${this.escapeHtml(r.filename)}</span>
+                  <span class="text-indigo-400 font-semibold">[Slide ${r.slide_number}]</span>
+                </div>
+                <span class="text-emerald-400 font-mono text-[11px] font-bold">${(r.score * 100).toFixed(0)}% Score</span>
+              </div>
+              <p class="text-slate-300 font-mono text-[11px] leading-relaxed pl-1 border-l-2 border-indigo-500/60">${this.escapeHtml(r.snippet)}</p>
+              <div class="flex items-center justify-between text-[10px] text-slate-500 pt-1">
+                <span class="font-mono">Chunk ID: ${r.chunk_id}</span>
+                <button onclick="Studio.viewDocumentArtifacts('${r.document_id}', '${this.escapeHtml(r.filename)}')" class="text-indigo-400 hover:underline">View Artifacts →</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+    } catch (e) {
+      if (listEl) listEl.innerHTML = `<div class="text-rose-400 text-xs py-2">Search query execution failed: ${e.message}</div>`;
+    }
   },
 
   async deleteDocument(docId) {

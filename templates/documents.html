@@ -103,19 +103,25 @@
     <!-- Main Content Area -->
     <main class="app-main flex-1 overflow-y-auto p-8 space-y-8 bg-slate-950">
       
-      <!-- Page Header -->
+      <!-- Page Header & Action Buttons -->
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800/80 pb-6">
         <div>
           <h1 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-            <span>Document Ingestion & Batch Intelligence</span>
+            <span>Document Library & Batch Ingestion</span>
           </h1>
           <p class="text-sm text-slate-400 mt-1">
-            Upload single or multiple files (PDF, DOCX, PPTX, XLSX, Images, CSV, MD). View real-time step-by-step pipeline execution logs.
+            Browse indexed presentations, upload single or multiple files (.pptx, .pdf, .docx, .xlsx, images), inspect all 9 pipeline artifacts, and verify 7-stage step logs.
           </p>
         </div>
-        <div class="flex items-center space-x-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button onclick="Studio.loadDocumentsTable()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm flex items-center space-x-1.5 transition">
+            <span>👁️ View in Document Library</span>
+          </button>
+          <button onclick="document.getElementById('batch-file-input').click()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm flex items-center space-x-1.5 transition">
+            <span>⬆️ Upload More</span>
+          </button>
           <button onclick="Studio.openUploadModal()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold px-4 py-2 rounded-lg shadow-sm transition">
-            <span>+ Paste Markdown Text</span>
+            <span>+ Paste Markdown</span>
           </button>
         </div>
       </div>
@@ -125,19 +131,19 @@
         <div class="flex items-center justify-between">
           <h3 class="text-base font-semibold text-white flex items-center gap-2">
             <span>Multi-File Ingestion Dropzone</span>
-            <span class="text-xs bg-slate-800 text-indigo-400 border border-indigo-500/30 px-2 py-0.5 rounded-full font-medium">Batch Ingestion</span>
+            <span class="text-xs bg-slate-800 text-indigo-400 border border-indigo-500/30 px-2 py-0.5 rounded-full font-medium">Batch Pipeline</span>
           </h3>
-          <span class="text-xs text-slate-400">PDF, DOCX, PPTX, XLSX, PNG, JPG, CSV, MD, TXT (up to 50MB per file)</span>
+          <span class="text-xs text-slate-400">PowerPoint (.pptx), PDF, Word (.docx), Excel (.xlsx), Images (PNG/JPG), Markdown (up to 50MB)</span>
         </div>
 
         <div id="dropzone" class="border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-xl p-8 text-center cursor-pointer bg-slate-950/40 hover:bg-slate-900/40 transition">
-          <input type="file" id="batch-file-input" multiple class="hidden" onchange="Studio.handleBatchFilesSelected(event)" accept=".pdf,.docx,.doc,.pptx,.ppt,.xlsx,.xls,.png,.jpg,.jpeg,.tiff,.bmp,.webp,.csv,.md,.txt,.json">
+          <input type="file" id="batch-file-input" multiple class="hidden" onchange="Studio.handleBatchFilesSelected(event)" accept=".pptx,.ppt,.pdf,.docx,.doc,.xlsx,.xls,.png,.jpg,.jpeg,.tiff,.bmp,.webp,.csv,.md,.txt,.json">
           <div class="flex flex-col items-center justify-center space-y-2 pointer-events-none">
             <div class="w-12 h-12 rounded-full bg-indigo-950/80 border border-indigo-800/60 flex items-center justify-center text-indigo-400 text-xl">
               📂
             </div>
-            <div class="text-sm font-semibold text-white">Click or drag & drop multiple documents here</div>
-            <div class="text-xs text-slate-400">Files will be queued for concurrent extraction, OCR, table parsing, and knowledge graph reconciliation</div>
+            <div class="text-sm font-semibold text-white">Click or drag & drop PowerPoint presentations (.pptx) or documents here</div>
+            <div class="text-xs text-slate-400">Executes 7 stages: Conversion $\rightarrow$ OCR $\rightarrow$ Slide Chunks $\rightarrow$ Semantic Chunks $\rightarrow$ Embeddings $\rightarrow$ Vector/Graph Indexing $\rightarrow$ Linkage</div>
           </div>
         </div>
 
@@ -156,16 +162,82 @@
         </div>
       </div>
 
-      <!-- Ingested Documents List Table -->
+      <!-- Document Search Section (Step 5 Verification) -->
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-sm space-y-4">
         <div class="flex items-center justify-between">
           <div>
-            <h3 class="text-base font-semibold text-white">Ingested Document Repository</h3>
-            <p class="text-xs text-slate-400 mt-0.5">Documents indexed in active tenant: <span id="docs-tenant-name" class="font-medium text-slate-300">tenant-enterprise</span></p>
+            <h3 class="text-base font-semibold text-white flex items-center gap-2">
+              <span>Document Search & Verification</span>
+              <span class="text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800 px-2 py-0.5 rounded-full font-medium">Exact / Semantic / OCR</span>
+            </h3>
+            <p class="text-xs text-slate-400 mt-0.5">Test exact sentences, business concepts, OCR text inside images, specific slides, and multi-document queries.</p>
           </div>
-          <button onclick="Studio.loadDocumentsTable()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg border border-slate-700 transition">
-            🔄 Refresh
-          </button>
+        </div>
+
+        <!-- Search Bar and Mode Pills -->
+        <div class="space-y-3">
+          <div class="flex gap-2">
+            <input type="text" id="doc-search-input" placeholder="Search across documents (e.g. Daily settlement cutoff occurs at 18:00 IST)..." onkeydown="if(event.key==='Enter')Studio.runDocumentSearch()" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-4 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+            <button onclick="Studio.runDocumentSearch()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-5 py-2.5 rounded-lg transition">
+              🔍 Search
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-slate-400 text-[11px]">Mode:</span>
+            <button onclick="Studio.setSearchMode('hybrid')" id="search-mode-hybrid" class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-indigo-600 text-white">Hybrid (All)</button>
+            <button onclick="Studio.setSearchMode('exact')" id="search-mode-exact" class="px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-200 bg-slate-800">Exact Match</button>
+            <button onclick="Studio.setSearchMode('semantic')" id="search-mode-semantic" class="px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-200 bg-slate-800">Semantic Concept</button>
+            <button onclick="Studio.setSearchMode('image')" id="search-mode-image" class="px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-200 bg-slate-800">Inside Image (OCR)</button>
+            <button onclick="Studio.setSearchMode('slide')" id="search-mode-slide" class="px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-slate-200 bg-slate-800">Slide Specific</button>
+          </div>
+
+          <!-- Quick Test Queries -->
+          <div class="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+            <span class="text-slate-500">Quick Test:</span>
+            <button onclick="Studio.applyQuickSearch('Daily settlement cutoff occurs at 18:00 IST.', 'exact')" class="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/60">
+              Exact Sentence
+            </button>
+            <button onclick="Studio.applyQuickSearch('What are the fraud prevention thresholds for dealer disbursements?', 'semantic')" class="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/60">
+              Business Concept
+            </button>
+            <button onclick="Studio.applyQuickSearch('SETTLEMENT NODE DIRECT ESCROW DISBURSEMENT', 'image')" class="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/60">
+              Inside Image (OCR)
+            </button>
+            <button onclick="Studio.applyQuickSearch('Reconciliation Dashboard Slide 4', 'slide')" class="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/60">
+              Specific Slide
+            </button>
+            <button onclick="Studio.applyQuickSearch('Aadhaar e-Sign digital agreement and KYC compliance', 'hybrid')" class="px-2 py-0.5 rounded bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/60">
+              Multi-Document
+            </button>
+          </div>
+        </div>
+
+        <!-- Search Results Container -->
+        <div id="doc-search-results" class="hidden bg-slate-950 border border-slate-800 rounded-lg p-4 space-y-3">
+          <div class="flex items-center justify-between text-xs text-slate-400 border-b border-slate-800 pb-2">
+            <span id="search-results-count">Results (0)</span>
+            <button onclick="document.getElementById('doc-search-results').classList.add('hidden')" class="text-slate-500 hover:text-white">✕ Close Results</button>
+          </div>
+          <div class="space-y-2 max-h-60 overflow-y-auto" id="search-results-list"></div>
+        </div>
+      </div>
+
+      <!-- Ingested Documents List Table (Document Library) -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-sm space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-semibold text-white flex items-center gap-2">
+              <span>Document Library</span>
+              <span id="docs-count-badge" class="text-xs bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded-full font-medium">0 documents</span>
+            </h3>
+            <p class="text-xs text-slate-400 mt-0.5">Active Tenant: <span id="docs-tenant-name" class="font-medium text-slate-300">tenant-enterprise</span></p>
+          </div>
+          <div class="flex items-center space-x-2">
+            <button onclick="Studio.loadDocumentsTable()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg border border-slate-700 transition">
+              🔄 Refresh Library
+            </button>
+          </div>
         </div>
 
         <div class="overflow-x-auto">
@@ -175,11 +247,11 @@
                 <th class="py-3 px-4 font-semibold">Document ID</th>
                 <th class="py-3 px-4 font-semibold">Filename</th>
                 <th class="py-3 px-4 font-semibold">Format</th>
-                <th class="py-3 px-4 font-semibold">Chunks</th>
+                <th class="py-3 px-4 font-semibold">Slides / Chunks</th>
                 <th class="py-3 px-4 font-semibold">Tables</th>
                 <th class="py-3 px-4 font-semibold">Images/OCR</th>
                 <th class="py-3 px-4 font-semibold">Status</th>
-                <th class="py-3 px-4 font-semibold text-right">Actions & Logs</th>
+                <th class="py-3 px-4 font-semibold text-right">Actions & Artifacts</th>
               </tr>
             </thead>
             <tbody id="documents-table-body" class="divide-y divide-slate-800/60">
@@ -194,7 +266,45 @@
     </main>
   </div>
 
-  <!-- Live Step-by-Step Processing Modal -->
+  <!-- Artifacts Inspection Modal (Step 4 Verification) -->
+  <div id="artifacts-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-4xl w-full p-6 shadow-2xl space-y-4 max-h-[90vh] flex flex-col">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <h3 class="text-base font-semibold text-white flex items-center gap-2">
+            <span>Generated Pipeline Artifacts</span>
+            <span class="text-[11px] bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded-full font-medium">9 Outputs Verified</span>
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5" id="artifacts-modal-filename">Document: 01_Dealer_Onboarding_Overview.pptx</p>
+        </div>
+        <button onclick="Studio.closeArtifactsModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+      </div>
+
+      <!-- Artifacts Tabs Bar -->
+      <div class="flex items-center space-x-1 border-b border-slate-800 pb-2 text-xs overflow-x-auto">
+        <button onclick="Studio.showArtifactTab('tab-markdown')" id="btn-tab-markdown" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white font-medium">1. Markdown</button>
+        <button onclick="Studio.showArtifactTab('tab-images')" id="btn-tab-images" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200">2. Images/OCR</button>
+        <button onclick="Studio.showArtifactTab('tab-page-chunks')" id="btn-tab-page-chunks" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200">3. Slide Chunks</button>
+        <button onclick="Studio.showArtifactTab('tab-semantic-chunks')" id="btn-tab-semantic-chunks" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200">4. Semantic Chunks</button>
+        <button onclick="Studio.showArtifactTab('tab-embeddings')" id="btn-tab-embeddings" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200">5. Embeddings (384d)</button>
+        <button onclick="Studio.showArtifactTab('tab-vector-index')" id="btn-tab-vector-index" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200">6. Vector Index</button>
+        <button onclick="Studio.showArtifactTab('tab-knowledge-graph')" id="btn-tab-knowledge-graph" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200">7. Knowledge Graph</button>
+        <button onclick="Studio.showArtifactTab('tab-pipeline-manifest')" id="btn-tab-pipeline-manifest" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200">8. Pipeline Manifest</button>
+        <button onclick="Studio.showArtifactTab('tab-file-linkage')" id="btn-tab-file-linkage" class="px-3 py-1.5 rounded-lg text-slate-400 hover:text-slate-200">9. File Linkage</button>
+      </div>
+
+      <!-- Artifact Content Panes -->
+      <div class="flex-1 overflow-y-auto space-y-3 text-xs text-slate-300" id="artifacts-modal-content">
+        <div class="text-center py-10 text-slate-500">Loading artifact data...</div>
+      </div>
+
+      <div class="flex items-center justify-end pt-3 border-t border-slate-800">
+        <button onclick="Studio.closeArtifactsModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-4 py-1.5 rounded-lg transition">Close Artifacts</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Step-by-Step Processing Modal (Step 3 Verification) -->
   <div id="step-logs-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-2xl w-full p-6 shadow-2xl space-y-4">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">

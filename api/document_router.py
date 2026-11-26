@@ -82,6 +82,7 @@ def upload_text_document(
     }
 
 
+@router.post("/upload")
 @router.post("/upload-file")
 async def upload_binary_file(
     file: UploadFile = File(...),
@@ -231,6 +232,69 @@ def get_document_logs(
         "status": doc.status,
         "processing_logs": doc.processing_logs or [],
     }
+
+
+class SearchRequest(BaseModel):
+    query: str
+    mode: Optional[str] = "hybrid"
+    limit: Optional[int] = 10
+
+
+@router.get("/search")
+def search_documents_get(
+    query: str,
+    mode: Optional[str] = "hybrid",
+    limit: Optional[int] = 10,
+    user: UserContext = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Searches tenant documents across exact sentence, semantic concept, slide content, and OCR image text."""
+    if not query:
+        return {"query": "", "total_results": 0, "results": []}
+
+    results = document_service.search_documents(
+        query=query,
+        tenant_id=user.tenant_id,
+        mode=mode or "hybrid",
+        limit=limit or 10,
+    )
+    return {
+        "query": query,
+        "mode": mode,
+        "total_results": len(results),
+        "results": results,
+    }
+
+
+@router.post("/search")
+def search_documents_post(
+    req: SearchRequest,
+    user: UserContext = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Searches tenant documents via POST body."""
+    results = document_service.search_documents(
+        query=req.query,
+        tenant_id=user.tenant_id,
+        mode=req.mode or "hybrid",
+        limit=req.limit or 10,
+    )
+    return {
+        "query": req.query,
+        "mode": req.mode,
+        "total_results": len(results),
+        "results": results,
+    }
+
+
+@router.get("/{document_id}/artifacts")
+def get_document_artifacts(
+    document_id: str,
+    user: UserContext = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Retrieves the 9 verified pipeline artifacts (Markdown, Images, Page Chunks, Semantic Chunks, Embeddings, Vector Index, Graph, Pipeline Manifest, File Linkage)."""
+    artifacts = document_service.get_document_artifacts(document_id, user.tenant_id)
+    if not artifacts:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return artifacts
 
 
 @router.get("/{document_id}")

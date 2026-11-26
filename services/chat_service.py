@@ -7,6 +7,7 @@ citation validation, and configurable execution providers (Extractive, Local LLM
 """
 
 from dataclasses import dataclass
+import re
 import time
 from typing import Any, Dict, List, Optional, Tuple
 from fastapi import HTTPException
@@ -140,6 +141,29 @@ class ChatService:
             resp = mgr.chat(request)
             # Attach measured latency dynamically
             resp.latency_ms = (time.perf_counter() - start_time) * 1000.0
+
+            # Enrich citations with human-readable filename, location type, and slide number
+            for c in resp.citations:
+                doc = document_service.get_document(c.document_id, tenant_id)
+                if doc:
+                    c.source_uri = doc.filename
+                    c.source_path = f"/uploads/{doc.filename}"
+                    if doc.filename.endswith((".pptx", ".ppt")):
+                        c.location_type = "pptx"
+                    if c.slide is None:
+                        if c.chunk_id:
+                            chunks = document_service.get_chunks(c.document_id, tenant_id)
+                            for chk in chunks:
+                                if chk.chunk_id == c.chunk_id:
+                                    loc = getattr(getattr(chk, "lineage", None), "location", None) or getattr(chk, "location", None)
+                                    if loc and getattr(loc, "slide", None):
+                                        c.slide = loc.slide
+                                    break
+                        if c.slide is None and c.preview_text:
+                            m_slide = re.search(r"##\s*Slide\s*(\d+)", c.preview_text)
+                            if m_slide:
+                                c.slide = int(m_slide.group(1))
+
             return resp
         except LocalLLMUnavailableError as e:
             raise HTTPException(
