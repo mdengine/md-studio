@@ -1,0 +1,162 @@
+from __future__ import annotations
+
+"""Conversational AI & Chat Service for MD Studio.
+
+Orchestrates multi-turn chat sessions, evidence retrieval, context assembly,
+citation validation, and configurable execution providers (Extractive, Local LLM, Enterprise).
+"""
+
+from dataclasses import dataclass
+import time
+from typing import Any, Dict, List, Optional, Tuple
+from fastapi import HTTPException
+
+from md_generator.chat import (
+    ChatMessage,
+    ChatResponse,
+    ChatSession,
+    ChatTurnRequest,
+    ExecutionMode,
+    MessageRole,
+    ChatManager,
+    FileSessionStore,
+    InMemorySessionStore,
+    ExtractiveChatProvider,
+    LocalLLMChatProvider,
+    EnterpriseChatProvider,
+    LocalLLMUnavailableError,
+    EnterpriseProviderError,
+)
+from md_generator.context import ContextManager
+from md_generator.retrieval import EnterpriseHybridRetriever
+from services.document_service import document_service
+from config import STORAGE_DIR
+import uuid
+
+
+class PersistentChatSessionStore(FileSessionStore):
+    """File-backed session store guaranteeing conversation history survives application restarts."""
+
+    def create_or_get_session(
+        self,
+        conversation_id: Optional[str],
+        session_id: Optional[str],
+        tenant_id: str,
+        user_id: str = "default_user",
+    ) -> ChatSession:
+        if session_id:
+            existing = self.get_session(session_id, tenant_id)
+            if existing:
+                return existing
+        new_sess_id = session_id or f"sess_{uuid.uuid4().hex[:16]}"
+        new_conv_id = conversation_id or f"conv_{uuid.uuid4().hex[:16]}"
+        sess = ChatSession(
+            session_id=new_sess_id,
+            conversation_id=new_conv_id,
+            tenant_id=tenant_id,
+            user_id=user_id,
+        )
+        return self.create_session(sess)
+
+
+class ChatService:
+    """Manages conversational chat sessions and turn interactions."""
+
+    def __init__(self) -> None:
+        self.session_store = PersistentChatSessionStore(base_dir=STORAGE_DIR / "sessions")
+        self.context_manager = ContextManager()
+        self._managers: Dict[str, ChatManager] = {}
+
+    def _get_chat_manager(self, tenant_id: str) -> ChatManager:
+        if tenant_id not in self._managers:
+            document_service._ensure_tenant_resources(tenant_id)
+            vstore = document_service.vector_stores.get(tenant_id)
+            bm25 = document_service.bm25_indices.get(tenant_id)
+            retriever: Optional[EnterpriseHybridRetriever] = None
+            if vstore is not None and bm25 is not None:
+                retriever = EnterpriseHybridRetriever(
+                    vector_store=vstore,
+                    embedding_provider=document_service.embedding_provider,
+                    tenant_id=tenant_id,
+                    bm25_index=bm25,
+                    top_k=5,
+                )
+
+            self._managers[tenant_id] = ChatManager(
+                session_store=self.session_store,
+                context_manager=self.context_manager,
+                retriever=retriever,
+            )
+        return self._managers[tenant_id]
+
+    def create_or_get_session(
+        self,
+        conversation_id: Optional[str],
+        session_id: Optional[str],
+        tenant_id: str,
+        user_id: str = "default_user",
+    ) -> ChatSession:
+        return self.session_store.create_or_get_session(
+            conversation_id=conversation_id,
+            session_id=session_id,
+            tenant_id=tenant_id,
+            user_id=user_id,
+        )
+
+    def list_sessions(self, tenant_id: str) -> List[ChatSession]:
+        return self.session_store.list_sessions(tenant_id=tenant_id)
+
+    def delete_session(self, session_id: str, tenant_id: str) -> bool:
+        return self.session_store.delete_session(session_id=session_id, tenant_id=tenant_id)
+
+    def execute_turn(
+        self,
+        query: str,
+        tenant_id: str,
+        session_id: Optional[str] = None,
+        conversation_id: Optional[str] = None,
+        mode: str = "EXTRACTIVE",
+        user_id: str = "default_user",
+    ) -> ChatResponse:
+        """Executes a multi-turn query with explicit provider error handling."""
+        exec_mode = ExecutionMode.EXTRACTIVE
+        if mode.upper() == "LOCAL_LLM":
+            exec_mode = ExecutionMode.LOCAL_LLM
+        elif mode.upper() == "ENTERPRISE":
+            exec_mode = ExecutionMode.ENTERPRISE
+
+        mgr = self._get_chat_manager(tenant_id)
+        request = ChatTurnRequest(
+            query=query,
+            session_id=session_id,
+            conversation_id=conversation_id,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            mode=exec_mode,
+        )
+
+        start_time = time.perf_counter()
+        try:
+            resp = mgr.chat(request)
+            # Attach measured latency dynamically
+            resp.latency_ms = (time.perf_counter() - start_time) * 1000.0
+            return resp
+        except LocalLLMUnavailableError as e:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Local LLM service unavailable: {str(e)}",
+            )
+        except EnterpriseProviderError as e:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Enterprise cloud provider error: {str(e)}",
+            )
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Chat execution error: {str(e)}",
+            )
+
+
+# Global singleton instance
+chat_service = ChatService()

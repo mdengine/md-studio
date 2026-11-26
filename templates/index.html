@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Enterprise MD Studio — Document Intelligence & Evaluation</title>
+  <link rel="stylesheet" href="/static/css/studio.css">
+</head>
+<body>
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">MD</div>
+      <div class="brand-text">
+        <h2>MD Studio</h2>
+        <span>Enterprise Intelligence</span>
+      </div>
+    </div>
+
+    <ul class="nav-menu">
+      <li class="nav-item active" data-view="dashboard">
+        <span class="nav-icon">📊</span>
+        <span>Dashboard</span>
+      </li>
+      <li class="nav-item" data-view="documents">
+        <span class="nav-icon">📁</span>
+        <span>Documents</span>
+      </li>
+      <li class="nav-item" data-view="graph">
+        <span class="nav-icon">🕸️</span>
+        <span>Knowledge Graph</span>
+      </li>
+      <li class="nav-item" data-view="chat">
+        <span class="nav-icon">💬</span>
+        <span>AI Chat</span>
+      </li>
+      <li class="nav-item" data-view="evaluation">
+        <span class="nav-icon">⚖️</span>
+        <span>Evaluation & Bench</span>
+      </li>
+      <li class="nav-item" data-view="tenants">
+        <span class="nav-icon">🏢</span>
+        <span>Tenants & Access</span>
+      </li>
+      <li class="nav-item" data-view="settings">
+        <span class="nav-icon">⚙️</span>
+        <span>Settings</span>
+      </li>
+    </ul>
+
+    <div class="sidebar-footer">
+      <span>v1.0.0 Enterprise</span>
+      <span style="color: var(--accent-success);">● Healthy</span>
+    </div>
+  </aside>
+
+  <!-- Main Content Wrapper -->
+  <div class="app-main">
+    <header class="top-header">
+      <div class="header-left">
+        <h1 class="view-title" id="current-view-title">Dashboard</h1>
+        <div class="tenant-selector">
+          <span style="font-size: 12px; color: var(--text-dim);">Tenant:</span>
+          <select id="tenant-select" class="tenant-select">
+            <option value="tenant-enterprise">Enterprise Production</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <button id="theme-toggle-btn" class="theme-toggle-btn">☀️ Light</button>
+        <div class="user-badge">
+          <div class="user-avatar">A</div>
+          <span>Enterprise Admin</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- 7 Views Containers -->
+    <main class="view-container active" id="view-dashboard"></main>
+    <main class="view-container" id="view-documents"></main>
+    <main class="view-container" id="view-graph"></main>
+    <main class="view-container" id="view-chat"></main>
+    <main class="view-container" id="view-evaluation"></main>
+    <main class="view-container" id="view-tenants"></main>
+    <main class="view-container" id="view-settings"></main>
+  </div>
+
+  <!-- Document Upload Modal -->
+  <div class="modal-overlay" id="upload-modal">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 style="font-size: 15px;">Ingest Document</h3>
+        <button class="btn btn-outline btn-sm" onclick="Studio.closeUploadModal()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="margin-bottom: 12px;">
+          <label style="display: block; font-size: 12px; margin-bottom: 4px;">Filename:</label>
+          <input type="text" id="upload-filename" class="chat-input" placeholder="e.g. system_spec.md" style="width: 100%;" />
+        </div>
+        <div>
+          <label style="display: block; font-size: 12px; margin-bottom: 4px;">Document Content (Markdown / Text / Tables):</label>
+          <textarea id="upload-content" class="chat-input" rows="8" placeholder="Paste markdown, table syntax, or image references..." style="width: 100%; resize: vertical;"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline" onclick="Studio.closeUploadModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="Studio.handleTextUpload()">Ingest & Reconcile</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Document Details Modal -->
+  <div class="modal-overlay" id="details-modal">
+    <div class="modal-dialog" style="width: 850px;">
+      <div class="modal-header">
+        <h3 style="font-size: 15px;">Document Inspection</h3>
+        <button class="btn btn-outline btn-sm" onclick="Studio.closeDetailsModal()">✕</button>
+      </div>
+      <div class="modal-body" id="details-modal-body"></div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" onclick="Studio.closeDetailsModal()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/js/studio.js"></script>
+</body>
+</html>
