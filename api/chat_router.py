@@ -17,6 +17,7 @@ class ChatTurnApiRequest(BaseModel):
     query: str
     session_id: Optional[str] = None
     conversation_id: Optional[str] = None
+    document_id: Optional[str] = None
     mode: str = "EXTRACTIVE"  # "EXTRACTIVE", "LOCAL_LLM", "ENTERPRISE"
 
 
@@ -90,6 +91,7 @@ def execute_chat_turn(
         tenant_id=user.tenant_id,
         session_id=req.session_id,
         conversation_id=req.conversation_id,
+        document_id=req.document_id,
         mode=req.mode,
         user_id=user.user_id,
     )
@@ -97,6 +99,7 @@ def execute_chat_turn(
     return {
         "session_id": resp.session_id,
         "conversation_id": resp.conversation_id,
+        "document_id": req.document_id,
         "mode": resp.execution_mode.value if hasattr(resp.execution_mode, "value") else str(resp.execution_mode),
         "answer": resp.answer,
         "citations": [c.to_dict() for c in resp.citations],

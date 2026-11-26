@@ -103,6 +103,13 @@
     <!-- Main Content Area: Side-by-Side Collapsible Sessions & Chat Container -->
     <main class="app-main flex-1 flex overflow-hidden bg-slate-950 relative">
       
+      <!-- Floating Button to Reopen Sessions Panel when collapsed -->
+      <button id="btn-floating-open-sessions" onclick="Studio.toggleChatSidebar()" class="hidden absolute left-0 top-1/2 -translate-y-1/2 bg-indigo-600 hover:bg-indigo-500 text-white px-2 py-3 rounded-r-xl shadow-2xl z-30 flex flex-col items-center space-y-1 text-xs font-semibold transition group border-t border-r border-b border-indigo-400/40" title="Open Sessions Panel (Restore Sidebar)">
+        <span class="text-sm">💬</span>
+        <span class="text-[9px] tracking-tighter uppercase font-mono">Sessions</span>
+        <span class="text-xs">⮞</span>
+      </button>
+
       <!-- Collapsible Chat Sessions Sidebar (Side-by-Side Panel) -->
       <aside id="chat-sessions-sidebar" class="w-72 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0 transition-all duration-300 ease-in-out select-none relative z-20">
         
@@ -153,10 +160,14 @@
           
           <div class="flex items-center space-x-3">
             <!-- Sidebar Open/Close Toggle Button -->
-            <button onclick="Studio.toggleChatSidebar()" id="btn-toggle-sessions" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 shadow-sm transition" title="Toggle Sessions Sidebar (Collapse/Expand)">
+            <button onclick="Studio.toggleChatSidebar()" id="btn-toggle-sessions" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 shadow-sm transition" title="Toggle Sessions Sidebar (Collapse/Expand)">
               <span id="toggle-sessions-icon">⮜</span>
               <span id="toggle-sessions-text">Sessions</span>
               <span id="toggle-sessions-count" class="text-[10px] bg-indigo-950 text-indigo-300 border border-indigo-800 px-1.5 py-0.5 rounded-full font-mono">0</span>
+            </button>
+
+            <button onclick="Studio.newChatSession()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition flex items-center space-x-1" title="Start a fresh chat conversation">
+              <span>+ New</span>
             </button>
 
             <div class="h-4 w-px bg-slate-800"></div>
@@ -164,10 +175,18 @@
             <!-- Active Session Display Label -->
             <div class="flex items-center space-x-1.5 text-xs">
               <span class="text-slate-500 font-medium">Session:</span>
-              <span id="active-session-title" class="font-mono text-slate-200 bg-slate-950 px-2.5 py-1 rounded-md border border-slate-800/80 truncate max-w-xs text-[11px]">
+              <span id="active-session-title" class="font-mono text-slate-200 bg-slate-950 px-2.5 py-1 rounded-md border border-slate-800/80 truncate max-w-[140px] text-[11px]">
                 New Session
               </span>
             </div>
+          </div>
+
+          <!-- Middle: Document Scope Selector -->
+          <div class="flex items-center space-x-1.5 text-xs">
+            <span class="text-slate-400 text-[11px] font-medium">Scope:</span>
+            <select id="chat-doc-scope" class="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 max-w-[200px] truncate">
+              <option value="">🌐 All Documents (Global RAG)</option>
+            </select>
           </div>
 
           <!-- Right Controls: Response Mode Pills & Clear Stream -->

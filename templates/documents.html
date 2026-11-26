@@ -251,7 +251,7 @@
                 <th class="py-3 px-4 font-semibold">Tables</th>
                 <th class="py-3 px-4 font-semibold">Images/OCR</th>
                 <th class="py-3 px-4 font-semibold">Status</th>
-                <th class="py-3 px-4 font-semibold text-right">Actions & Artifacts</th>
+                <th class="py-3 px-4 font-semibold text-right">Actions, Graph & Artifacts</th>
               </tr>
             </thead>
             <tbody id="documents-table-body" class="divide-y divide-slate-800/60">
@@ -318,16 +318,30 @@
         <button onclick="Studio.closeStepLogsModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
       </div>
 
+      <!-- Real-Time Progress Bar & File Indicator -->
+      <div class="space-y-1.5" id="modal-progress-container">
+        <div class="flex items-center justify-between text-xs">
+          <div class="flex items-center space-x-2">
+            <span class="text-slate-300 font-medium" id="modal-progress-label">Processing Batch (0/0)</span>
+            <span id="modal-current-file-badge" class="px-2 py-0.5 rounded text-[10px] bg-slate-800 text-indigo-300 font-mono">Ready</span>
+          </div>
+          <span class="text-indigo-400 font-mono font-bold" id="modal-progress-percent">0%</span>
+        </div>
+        <div class="w-full bg-slate-800 rounded-full h-2.5 overflow-hidden border border-slate-700/60">
+          <div id="modal-progress-bar" class="bg-indigo-600 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+        </div>
+      </div>
+
       <!-- 8-Phase Visual Step Tracker -->
       <div class="grid grid-cols-4 gap-2 text-[10px]" id="modal-step-chips">
-        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">1. Validation</div>
-        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">2. Conversion</div>
-        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">3. OCR Text</div>
-        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">4. Tables</div>
-        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">5. Chunking</div>
-        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">6. Dual Index</div>
-        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">7. Graph Sync</div>
-        <div class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium">8. Persistence</div>
+        <div id="step-chip-1" class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium transition">1. Validation</div>
+        <div id="step-chip-2" class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium transition">2. Conversion</div>
+        <div id="step-chip-3" class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium transition">3. OCR Text</div>
+        <div id="step-chip-4" class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium transition">4. Tables</div>
+        <div id="step-chip-5" class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium transition">5. Chunking</div>
+        <div id="step-chip-6" class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium transition">6. Dual Index</div>
+        <div id="step-chip-7" class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium transition">7. Graph Sync</div>
+        <div id="step-chip-8" class="p-2 rounded border border-emerald-800/80 bg-emerald-950/40 text-emerald-300 font-medium transition">8. Persistence</div>
       </div>
 
       <!-- Log Terminal Box -->

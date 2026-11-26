@@ -529,22 +529,24 @@ class DocumentService:
                     slide_num = int(slides_found[0])
 
                 from md_generator.semantic.model.schema import ChunkLineage, SourceLocation
-                c.lineage = ChunkLineage(
-                    location=SourceLocation(
-                        location_type="pptx" if ext in (".pptx", ".ppt") else "generic",
-                        slide=slide_num,
-                        path=f"/uploads/{filename}",
-                        uri=f"/uploads/{filename}",
-                    )
-                )
+                is_presentation = ext in (".pptx", ".ppt")
+                loc_kwargs = {
+                    "location_type": "pptx" if is_presentation else "generic",
+                    "path": f"/uploads/{filename}",
+                    "uri": f"/uploads/{filename}",
+                }
+                if is_presentation and slide_num is not None:
+                    loc_kwargs["slide"] = slide_num
+
+                c.lineage = ChunkLineage(location=SourceLocation(**loc_kwargs))
 
                 chunk_meta = {
                     "document_id": doc_id,
                     "filename": filename,
                     "source_uri": f"/uploads/{filename}",
                     "source_path": f"/uploads/{filename}",
-                    "slide": slide_num,
-                    "location_type": "pptx" if ext in (".pptx", ".ppt") else "generic",
+                    "slide": slide_num if is_presentation else None,
+                    "location_type": "pptx" if is_presentation else "generic",
                 }
 
                 bm25.add_document(c.chunk_id, c.sanitized_content, tenant_id=tenant_id, metadata=chunk_meta)

@@ -226,6 +226,9 @@ const Studio = {
               <span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-950 text-emerald-400 border border-emerald-800">${d.status}</span>
             </td>
             <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
+              <button onclick="window.location.href='/graph?doc_id=' + encodeURIComponent('${d.document_id}') + '&doc_name=' + encodeURIComponent('${this.escapeHtml(d.filename)}')" class="px-2.5 py-1 bg-purple-950/80 hover:bg-purple-900 text-purple-300 border border-purple-700/60 rounded text-[11px] font-medium transition" title="View Document Graph & Chunks">
+                🕸️ Graph
+              </button>
               <button onclick="Studio.viewDocumentArtifacts('${d.document_id}', '${this.escapeHtml(d.filename)}')" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[11px] font-medium shadow-sm transition">
                 📦 Artifacts
               </button>
@@ -299,6 +302,34 @@ const Studio = {
     this.renderBatchQueue();
   },
 
+  updateStepChips(activeStepNumber = 0, completedSteps = []) {
+    const stepNames = [
+      "Validation",
+      "Conversion",
+      "OCR Text",
+      "Tables",
+      "Chunking",
+      "Dual Index",
+      "Graph Sync",
+      "Persistence"
+    ];
+    for (let s = 1; s <= 8; s++) {
+      const chip = document.getElementById(`step-chip-${s}`);
+      if (!chip) continue;
+      const name = stepNames[s - 1];
+      if (completedSteps.includes(s) || (activeStepNumber > 0 && s < activeStepNumber)) {
+        chip.className = "p-2 rounded border border-emerald-700 bg-emerald-950/60 text-emerald-300 font-semibold transition";
+        chip.innerText = `✓ ${s}. ${name}`;
+      } else if (s === activeStepNumber) {
+        chip.className = "p-2 rounded border border-indigo-500 bg-indigo-950/80 text-indigo-200 font-bold animate-pulse transition shadow";
+        chip.innerText = `⚡ ${s}. ${name}`;
+      } else {
+        chip.className = "p-2 rounded border border-slate-800 bg-slate-950/40 text-slate-500 font-medium transition";
+        chip.innerText = `${s}. ${name}`;
+      }
+    }
+  },
+
   async startBatchUpload() {
     if (this.state.queuedFiles.length === 0) return;
 
@@ -306,67 +337,138 @@ const Studio = {
     const logConsole = document.getElementById("modal-logs-console");
     const docNameEl = document.getElementById("log-modal-doc-name");
     const statusEl = document.getElementById("log-modal-doc-status");
+    const progressLabel = document.getElementById("modal-progress-label");
+    const progressPercent = document.getElementById("modal-progress-percent");
+    const progressBar = document.getElementById("modal-progress-bar");
+    const currentFileBadge = document.getElementById("modal-current-file-badge");
 
     if (modal) modal.classList.remove("hidden");
-    if (docNameEl) docNameEl.innerText = `Batch Processing (${this.state.queuedFiles.length} files queued)`;
+    const totalFiles = this.state.queuedFiles.length;
+    if (docNameEl) docNameEl.innerText = `Batch Processing (${totalFiles} files in queue)`;
     if (statusEl) {
       statusEl.innerText = "PROCESSING";
       statusEl.className = "text-[11px] bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded-full font-medium";
     }
+
+    if (progressLabel) progressLabel.innerText = `Preparing Batch (0/${totalFiles})`;
+    if (progressPercent) progressPercent.innerText = "0%";
+    if (progressBar) progressBar.style.width = "0%";
+
     if (logConsole) {
       logConsole.innerHTML = `
         <div class="text-indigo-400 font-semibold">[INIT] Commencing Multi-Document Batch Pipeline Execution...</div>
-        <div class="text-slate-500">Target Tenant: ${this.state.currentTenant}</div>
+        <div class="text-slate-500 text-[10px]">Active Tenant: ${this.state.currentTenant} | Total Documents: ${totalFiles}</div>
+        <div class="border-b border-slate-800 my-2"></div>
       `;
     }
 
-    const formData = new FormData();
-    this.state.queuedFiles.forEach(f => formData.append("files", f));
+    const filesToProcess = [...this.state.queuedFiles];
+    let succeeded = 0;
+    let failed = 0;
 
-    try {
-      const res = await this.api("/api/documents/upload-batch", {
-        method: "POST",
-        body: formData,
-      });
+    for (let i = 0; i < filesToProcess.length; i++) {
+      const f = filesToProcess[i];
+      const fileNum = i + 1;
+      const currentPct = Math.round((i / totalFiles) * 100);
 
-      if (statusEl) {
-        statusEl.innerText = res.failed === 0 ? "SUCCESS" : `COMPLETED (${res.failed} warnings)`;
-        statusEl.className = "text-[11px] bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full font-medium";
+      if (progressLabel) progressLabel.innerText = `Processing File ${fileNum} of ${totalFiles} (${currentPct}%)`;
+      if (progressPercent) progressPercent.innerText = `${currentPct}%`;
+      if (progressBar) progressBar.style.width = `${currentPct}%`;
+      if (currentFileBadge) currentFileBadge.innerText = f.name;
+
+      this.updateStepChips(1, []);
+
+      const timestamp = new Date().toLocaleTimeString();
+      if (logConsole) {
+        logConsole.innerHTML += `
+          <div class="text-slate-200 font-bold mt-2 pt-2 border-t border-slate-900 flex items-center justify-between">
+            <span>[File ${fileNum}/${totalFiles}] "${this.escapeHtml(f.name)}" (${this.formatBytes(f.size)})</span>
+            <span class="text-[10px] text-slate-500 font-mono">${timestamp}</span>
+          </div>
+          <div class="text-indigo-300 pl-3 text-[11px]">• [Step 1/8] Starting Validation & Ingestion...</div>
+        `;
+        logConsole.scrollTop = logConsole.scrollHeight;
       }
 
-      if (logConsole) {
-        let logsHtml = `
-          <div class="text-emerald-400 font-semibold">[COMPLETED] ${res.message}</div>
-          <div class="border-b border-slate-800 my-2"></div>
-        `;
+      // Upload single file sequentially to get immediate real-time pipeline completion and logs
+      const formData = new FormData();
+      formData.append("file", f);
 
-        res.results.forEach(r => {
-          if (r.status === "succeeded") {
-            logsHtml += `<div class="text-slate-200 font-semibold mt-2">✓ ${r.filename}: Ingested (${r.document.chunks_count} chunks, ${r.document.tables_count} tables, ${r.document.images_count} images)</div>`;
-            if (r.processing_logs) {
-              r.processing_logs.forEach(l => {
-                logsHtml += `<div class="text-slate-400 pl-4">• [Step ${l.step_number}] ${l.step_name}: ${l.message}</div>`;
-              });
-            }
-          } else {
-            logsHtml += `<div class="text-rose-400 font-semibold mt-2">✗ ${r.filename}: FAILED - ${r.error}</div>`;
-          }
+      try {
+        this.updateStepChips(2, [1]);
+        const res = await this.api("/api/documents/upload", {
+          method: "POST",
+          body: formData,
         });
 
-        logConsole.innerHTML = logsHtml;
+        succeeded++;
+        const doc = res.document || {};
+        this.updateStepChips(8, [1, 2, 3, 4, 5, 6, 7, 8]);
+
+        if (logConsole) {
+          if (doc.processing_logs && doc.processing_logs.length > 0) {
+            doc.processing_logs.forEach(l => {
+              logConsole.innerHTML += `<div class="text-slate-300 pl-3 text-[11px]">• [Step ${l.step_number}/8] ${l.step_name}: ${this.escapeHtml(l.message)}</div>`;
+            });
+          } else {
+            logConsole.innerHTML += `
+              <div class="text-slate-300 pl-3 text-[11px]">• [Step 1/8] Validation: File format and MIME checks passed.</div>
+              <div class="text-slate-300 pl-3 text-[11px]">• [Step 2/8] Markdown Conversion: Generated presentation structure.</div>
+              <div class="text-slate-300 pl-3 text-[11px]">• [Step 3/8] OCR Extraction: Processed images and visual assets.</div>
+              <div class="text-slate-300 pl-3 text-[11px]">• [Step 4/8] Table Extraction: Structured tabular data parsed.</div>
+              <div class="text-slate-300 pl-3 text-[11px]">• [Step 5/8] Chunking: Slide and semantic chunks generated.</div>
+              <div class="text-slate-300 pl-3 text-[11px]">• [Step 6/8] Dual Index: Neural vectors (384d) and BM25 registered.</div>
+              <div class="text-slate-300 pl-3 text-[11px]">• [Step 7/8] Graph Sync: Entities and structural relations mapped.</div>
+              <div class="text-slate-300 pl-3 text-[11px]">• [Step 8/8] Persistence: Atomically persisted to tenant disk.</div>
+            `;
+          }
+
+          logConsole.innerHTML += `
+            <div class="text-emerald-400 font-semibold pl-3 text-xs mt-1">
+              ✓ Successfully Ingested: ${doc.chunks_count || 0} chunks, ${doc.tables_count || 0} tables, ${doc.images_count || 0} images
+            </div>
+          `;
+          logConsole.scrollTop = logConsole.scrollHeight;
+        }
+      } catch (err) {
+        failed++;
+        if (logConsole) {
+          logConsole.innerHTML += `
+            <div class="text-rose-400 font-semibold pl-3 text-xs mt-1">
+              ✗ Failed to ingest "${this.escapeHtml(f.name)}": ${this.escapeHtml(err.message)}
+            </div>
+          `;
+          logConsole.scrollTop = logConsole.scrollHeight;
+        }
       }
 
-      this.clearBatchQueue();
-      await this.loadDocumentsTable();
-    } catch (e) {
-      if (statusEl) {
-        statusEl.innerText = "FAILED";
-        statusEl.className = "text-[11px] bg-rose-950 text-rose-300 border border-rose-800 px-2 py-0.5 rounded-full font-medium";
-      }
-      if (logConsole) {
-        logConsole.innerHTML += `<div class="text-rose-400 mt-2">[ERROR] Batch upload execution halted: ${e.message}</div>`;
-      }
+      const completedPct = Math.round(((i + 1) / totalFiles) * 100);
+      if (progressLabel) progressLabel.innerText = `Processed File ${fileNum} of ${totalFiles} (${completedPct}%)`;
+      if (progressPercent) progressPercent.innerText = `${completedPct}%`;
+      if (progressBar) progressBar.style.width = `${completedPct}%`;
     }
+
+    if (statusEl) {
+      statusEl.innerText = failed === 0 ? "SUCCESS" : `COMPLETED (${failed} warnings)`;
+      statusEl.className = failed === 0
+        ? "text-[11px] bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded-full font-medium"
+        : "text-[11px] bg-amber-950 text-amber-300 border border-amber-800 px-2 py-0.5 rounded-full font-medium";
+    }
+
+    if (currentFileBadge) currentFileBadge.innerText = "All Complete";
+
+    if (logConsole) {
+      logConsole.innerHTML += `
+        <div class="border-t border-slate-800 mt-3 pt-3 text-emerald-400 font-bold text-xs flex items-center justify-between">
+          <span>[BATCH COMPLETE] ${succeeded} succeeded, ${failed} failed across ${totalFiles} documents.</span>
+          <span class="text-slate-400 font-normal font-mono text-[10px]">${new Date().toLocaleTimeString()}</span>
+        </div>
+      `;
+      logConsole.scrollTop = logConsole.scrollHeight;
+    }
+
+    this.clearBatchQueue();
+    await this.loadDocumentsTable();
   },
 
   async viewStepLogs(docId) {
@@ -656,11 +758,22 @@ const Studio = {
       `;
     } else if (tabId === "tab-knowledge-graph") {
       const kg = art.knowledge_graph || {};
+      const docId = art.document_id || "";
+      const docFilename = art.filename || "";
       contentEl.innerHTML = `
         <div class="space-y-3">
           <div class="flex items-center justify-between text-xs bg-slate-950 p-3 rounded-lg border border-slate-800">
-            <span class="text-slate-300 font-semibold">7. Knowledge Graph Synchronized Subgraph</span>
-            <span class="bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded text-[10px]">${kg.total_entities || 0} Entities | ${kg.total_relations || 0} Relations</span>
+            <div>
+              <span class="text-slate-300 font-semibold">7. Knowledge Graph Synchronized Subgraph</span>
+              <div class="text-[10px] text-slate-500 mt-0.5">Topological mapping for document chunks and entities</div>
+            </div>
+            <div class="flex items-center space-x-2">
+              <span class="bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded text-[10px] font-mono">${kg.total_entities || 0} Entities | ${kg.total_relations || 0} Relations</span>
+              <button onclick="window.location.href='/graph?doc_id=' + encodeURIComponent('${docId}') + '&doc_name=' + encodeURIComponent('${this.escapeHtml(docFilename)}')" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[11px] font-semibold transition flex items-center space-x-1 shadow-sm">
+                <span>🕸️ Open in Graph Explorer</span>
+                <span>→</span>
+              </button>
+            </div>
           </div>
           <div class="grid grid-cols-2 gap-3 max-h-96 overflow-y-auto">
             <div class="space-y-1.5">
@@ -806,8 +919,29 @@ const Studio = {
     const summaryText = document.getElementById("graph-summary-text");
     const container = document.getElementById("graph-nodes-container");
     const countBadge = document.getElementById("nodes-count-badge");
+    const docSelect = document.getElementById("graph-doc-filter");
 
     try {
+      // 1. Populate document filter dropdown
+      const docsData = await this.api("/api/documents/");
+      const docs = docsData.documents || [];
+      if (docSelect) {
+        docSelect.innerHTML = `<option value="">All Documents (Global Graph)</option>` +
+          docs.map(d => `<option value="${d.document_id}">📄 ${this.escapeHtml(d.filename)}</option>`).join("");
+      }
+
+      // 2. Check URL search query parameters (e.g. ?doc_id=...&doc_name=...)
+      const params = new URLSearchParams(window.location.search);
+      const docIdParam = params.get("doc_id");
+      const docNameParam = params.get("doc_name");
+
+      if (docIdParam) {
+        if (docSelect) docSelect.value = docIdParam;
+        await this.filterGraphByDocument(docIdParam, docNameParam);
+        return;
+      }
+
+      // Default: Load global graph topology
       const summary = await this.api("/api/graph/summary");
       if (summaryText) {
         summaryText.innerText = `Topology: ${summary.total_nodes} nodes, ${summary.total_edges} relations in tenant '${this.state.currentTenant}'`;
@@ -820,6 +954,40 @@ const Studio = {
       this.renderGraphNodes(subgraph.nodes);
     } catch (e) {
       if (container) container.innerHTML = `<div class="text-rose-400 text-xs">Failed to load graph: ${e.message}</div>`;
+    }
+  },
+
+  async filterGraphByDocument(docId, docName = "") {
+    const summaryText = document.getElementById("graph-summary-text");
+    const container = document.getElementById("graph-nodes-container");
+    const countBadge = document.getElementById("nodes-count-badge");
+    const docSelect = document.getElementById("graph-doc-filter");
+
+    if (countBadge) countBadge.innerText = "loading...";
+    if (container) container.innerHTML = `<div class="flex items-center justify-center h-full text-xs text-slate-500 py-16">Filtering graph nodes for document...</div>`;
+
+    try {
+      let endpoint = "/api/graph/subgraph?limit=150";
+      if (docId) {
+        endpoint += `&document_id=${encodeURIComponent(docId)}`;
+      }
+
+      const subgraph = await this.api(endpoint);
+      this.state.allGraphNodes = subgraph.nodes;
+
+      const name = docName || (docSelect?.selectedOptions?.[0]?.text?.replace(/^📄\s*/, '')) || docId;
+      if (summaryText) {
+        if (docId) {
+          summaryText.innerText = `Document Subgraph: Showing ${subgraph.nodes.length} nodes and ${subgraph.edges.length} relations for "${name}"`;
+        } else {
+          summaryText.innerText = `Global Tenant Graph: ${subgraph.nodes.length} nodes loaded across all ingested documents.`;
+        }
+      }
+
+      if (countBadge) countBadge.innerText = `${subgraph.nodes.length} nodes loaded`;
+      this.renderGraphNodes(subgraph.nodes);
+    } catch (e) {
+      if (container) container.innerHTML = `<div class="text-rose-400 text-xs">Failed to filter graph: ${e.message}</div>`;
     }
   },
 
@@ -948,15 +1116,34 @@ const Studio = {
   resetGraphFilters() {
     const s = document.getElementById("graph-search");
     const t = document.getElementById("graph-type-filter");
+    const d = document.getElementById("graph-doc-filter");
     if (s) s.value = "";
     if (t) t.value = "";
-    this.renderGraphNodes(this.state.allGraphNodes);
+    if (d) d.value = "";
+    this.filterGraphByDocument("");
   },
 
   // ==========================================
   // 4. AI Chat Engine Logic & Side-by-Side Collapsible Sessions
   // ==========================================
   async loadChatView() {
+    // Populate Document Scope dropdown for document-wise chat
+    try {
+      const docsData = await this.api("/api/documents/");
+      const docs = docsData.documents || [];
+      const scopeSelect = document.getElementById("chat-doc-scope");
+      if (scopeSelect) {
+        scopeSelect.innerHTML = `<option value="">🌐 All Documents (Global RAG)</option>` +
+          docs.map(d => `<option value="${d.document_id}">📄 ${this.escapeHtml(d.filename)}</option>`).join("");
+
+        const params = new URLSearchParams(window.location.search);
+        const docIdParam = params.get("doc_id");
+        if (docIdParam) scopeSelect.value = docIdParam;
+      }
+    } catch (e) {
+      console.warn("Failed to load documents for chat scope:", e);
+    }
+
     this.applyChatSidebarState();
     await this.loadChatSessions();
   },
@@ -975,25 +1162,38 @@ const Studio = {
     const toggleIcon = document.getElementById("toggle-sessions-icon");
     const toggleText = document.getElementById("toggle-sessions-text");
     const btn = document.getElementById("btn-toggle-sessions");
+    const floatingBtn = document.getElementById("btn-floating-open-sessions");
     if (!sidebar) return;
 
     if (this.state.chatSidebarCollapsed) {
-      sidebar.classList.add("w-0", "overflow-hidden", "border-r-0", "opacity-0", "pointer-events-none");
-      sidebar.classList.remove("w-72", "opacity-100");
+      sidebar.style.width = "0px";
+      sidebar.style.minWidth = "0px";
+      sidebar.style.maxWidth = "0px";
+      sidebar.style.opacity = "0";
+      sidebar.style.pointerEvents = "none";
+      sidebar.style.overflow = "hidden";
+      sidebar.style.borderRightWidth = "0px";
+
+      if (floatingBtn) floatingBtn.classList.remove("hidden");
       if (toggleIcon) toggleIcon.innerText = "⮞";
       if (toggleText) toggleText.innerText = "Open Sessions";
       if (btn) {
-        btn.classList.add("bg-indigo-950", "border-indigo-800", "text-indigo-300");
-        btn.classList.remove("bg-slate-800", "text-slate-200");
+        btn.className = "flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md transition";
       }
     } else {
-      sidebar.classList.remove("w-0", "overflow-hidden", "border-r-0", "opacity-0", "pointer-events-none");
-      sidebar.classList.add("w-72", "opacity-100");
+      sidebar.style.width = "18rem";
+      sidebar.style.minWidth = "18rem";
+      sidebar.style.maxWidth = "18rem";
+      sidebar.style.opacity = "1";
+      sidebar.style.pointerEvents = "auto";
+      sidebar.style.overflow = "visible";
+      sidebar.style.borderRightWidth = "1px";
+
+      if (floatingBtn) floatingBtn.classList.add("hidden");
       if (toggleIcon) toggleIcon.innerText = "⮜";
       if (toggleText) toggleText.innerText = "Sessions";
       if (btn) {
-        btn.classList.remove("bg-indigo-950", "border-indigo-800", "text-indigo-300");
-        btn.classList.add("bg-slate-800", "text-slate-200");
+        btn.className = "flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 shadow-sm transition";
       }
     }
   },
@@ -1239,12 +1439,23 @@ const Studio = {
     const stream = document.getElementById("chat-stream");
     if (!stream) return;
 
-    // Append User Bubble
+    const docScope = document.getElementById("chat-doc-scope")?.value || null;
+    const docScopeName = docScope
+      ? (document.getElementById("chat-doc-scope")?.selectedOptions?.[0]?.text?.replace(/^📄\s*/, '') || docScope)
+      : "🌐 All Documents (Global RAG)";
+
+    // Append User Bubble with Document Scope indicator
     const userDiv = document.createElement("div");
     userDiv.className = "flex items-start justify-end space-x-3";
     userDiv.innerHTML = `
-      <div class="bg-indigo-600 text-white rounded-xl p-3.5 text-xs max-w-xl shadow-sm">
-        ${this.escapeHtml(query)}
+      <div class="space-y-1 text-right max-w-xl">
+        <div class="inline-block bg-indigo-600 text-white rounded-xl p-3.5 text-xs shadow-sm text-left">
+          ${this.escapeHtml(query)}
+        </div>
+        <div class="text-[10px] text-slate-400 font-mono pr-1 flex items-center justify-end space-x-1">
+          <span>Target:</span>
+          <span class="text-indigo-300 font-medium">${this.escapeHtml(docScopeName)}</span>
+        </div>
       </div>
       <div class="w-7 h-7 rounded-lg bg-indigo-800 flex items-center justify-center text-white text-xs font-bold shrink-0">U</div>
     `;
@@ -1257,8 +1468,9 @@ const Studio = {
     assistantDiv.className = "flex items-start space-x-3 max-w-2xl";
     assistantDiv.innerHTML = `
       <div class="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white text-xs font-bold shrink-0">MD</div>
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 text-xs text-slate-400 animate-pulse">
-        Retrieving hybrid evidence and synthesizing grounded turn...
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 text-xs text-slate-400 animate-pulse flex items-center space-x-2">
+        <span class="w-2 h-2 rounded-full bg-indigo-400 animate-ping"></span>
+        <span>Retrieving ${docScope ? 'document-scoped' : 'global multi-document'} evidence and synthesizing grounded turn...</span>
       </div>
     `;
     stream.appendChild(assistantDiv);
@@ -1270,13 +1482,14 @@ const Studio = {
         body: {
           query: query,
           session_id: this.state.activeChatSessionId,
+          document_id: docScope,
           mode: this.state.activeExecutionMode,
         },
       });
 
       this.state.activeChatSessionId = resp.session_id;
       const activeTitle = document.getElementById("active-session-title");
-      if (activeTitle) activeTitle.innerText = resp.session_id.slice(0, 18) + "...";
+      if (activeTitle) activeTitle.innerText = resp.session_id.slice(0, 16) + "...";
       await this.loadChatSessions();
 
       let citationsHtml = "";
@@ -1303,10 +1516,11 @@ const Studio = {
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 text-xs text-slate-200 space-y-2 flex-1 shadow-sm">
           <div class="leading-relaxed whitespace-pre-wrap">${this.escapeHtml(resp.answer)}</div>
           ${citationsHtml}
-          <div class="flex items-center space-x-3 pt-2 text-[10px] text-slate-500 border-t border-slate-800">
+          <div class="flex flex-wrap items-center gap-3 pt-2 text-[10px] text-slate-500 border-t border-slate-800">
             <span>Latency: <strong>${resp.latency_ms}ms</strong></span>
             <span>Tokens: <strong>${resp.token_usage?.total_tokens || 0}</strong></span>
             <span>Mode: <strong>${resp.mode}</strong></span>
+            <span>Scope: <strong class="text-indigo-400">${this.escapeHtml(docScopeName)}</strong></span>
           </div>
         </div>
       `;

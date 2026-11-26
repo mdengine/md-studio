@@ -115,7 +115,15 @@
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
-          <input type="text" id="graph-search" placeholder="Filter entity or node name..." class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 w-48">
+          <!-- Document Selector Filter -->
+          <div class="flex items-center space-x-1.5">
+            <span class="text-xs text-slate-400 font-medium">Document:</span>
+            <select id="graph-doc-filter" onchange="Studio.filterGraphByDocument(this.value)" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500 max-w-xs">
+              <option value="">All Documents (Global Graph)</option>
+            </select>
+          </div>
+
+          <input type="text" id="graph-search" placeholder="Filter entity or node name..." class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 w-44">
           <select id="graph-type-filter" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500">
             <option value="">All Types</option>
             <option value="document">Document</option>

@@ -218,6 +218,13 @@ def seed_tenant(tenant_id: str = "tenant-enterprise") -> None:
     document_service._ensure_tenant_resources(tenant_id)
 
     # Clear previous documents for a clean, deterministic 14-document state
+    lock_file = STORAGE_DIR / tenant_id / ".documents.lock"
+    if lock_file.exists():
+        try:
+            lock_file.unlink()
+        except Exception:
+            pass
+
     doc_file = STORAGE_DIR / tenant_id / "documents.json"
     if doc_file.exists():
         doc_file.unlink()

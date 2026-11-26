@@ -42,6 +42,7 @@ class GraphService:
         tenant_id: str,
         query: Optional[str] = None,
         entity_type: Optional[str] = None,
+        document_id: Optional[str] = None,
         limit: int = 100,
     ) -> Dict[str, Any]:
         store = document_service.graph_store
@@ -49,6 +50,20 @@ class GraphService:
         all_edges = store.get_all_edges(tenant_id)
 
         filtered_nodes = all_nodes
+
+        if document_id:
+            doc_chunks = {c.chunk_id for c in document_service.get_chunks(document_id, tenant_id)}
+            filtered_nodes = [
+                n for n in filtered_nodes
+                if (
+                    f":doc:{document_id}" in n.node_id
+                    or getattr(n, "document_id", None) == document_id
+                    or (n.properties and n.properties.get("document_id") == document_id)
+                    or (n.entity_id in doc_chunks)
+                    or any(cid in n.node_id for cid in doc_chunks)
+                )
+            ]
+
         if entity_type:
             filtered_nodes = [n for n in filtered_nodes if n.entity_type.lower() == entity_type.lower()]
         if query:
@@ -69,6 +84,7 @@ class GraphService:
             "edges": [e.to_dict() for e in selected_edges],
             "total_matched": len(filtered_nodes),
             "returned_count": len(selected_nodes),
+            "document_id": document_id,
         }
 
     def get_node_details(self, node_id: str, tenant_id: str) -> Optional[Dict[str, Any]]:

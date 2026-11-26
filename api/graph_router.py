@@ -22,6 +22,7 @@ def get_graph_summary(user: UserContext = Depends(get_current_user)) -> Dict[str
 def get_subgraph(
     query: Optional[str] = None,
     entity_type: Optional[str] = None,
+    document_id: Optional[str] = None,
     limit: int = 100,
     user: UserContext = Depends(get_current_user),
 ) -> Dict[str, Any]:
@@ -30,6 +31,7 @@ def get_subgraph(
         tenant_id=user.tenant_id,
         query=query,
         entity_type=entity_type,
+        document_id=document_id,
         limit=limit,
     )
 

@@ -69,26 +69,24 @@ class ChatService:
         self._managers: Dict[str, ChatManager] = {}
 
     def _get_chat_manager(self, tenant_id: str) -> ChatManager:
-        if tenant_id not in self._managers:
-            document_service._ensure_tenant_resources(tenant_id)
-            vstore = document_service.vector_stores.get(tenant_id)
-            bm25 = document_service.bm25_indices.get(tenant_id)
-            retriever: Optional[EnterpriseHybridRetriever] = None
-            if vstore is not None and bm25 is not None:
-                retriever = EnterpriseHybridRetriever(
-                    vector_store=vstore,
-                    embedding_provider=document_service.embedding_provider,
-                    tenant_id=tenant_id,
-                    bm25_index=bm25,
-                    top_k=5,
-                )
-
-            self._managers[tenant_id] = ChatManager(
-                session_store=self.session_store,
-                context_manager=self.context_manager,
-                retriever=retriever,
+        document_service._ensure_tenant_resources(tenant_id)
+        vstore = document_service.vector_stores.get(tenant_id)
+        bm25 = document_service.bm25_indices.get(tenant_id)
+        retriever: Optional[EnterpriseHybridRetriever] = None
+        if vstore is not None and bm25 is not None:
+            retriever = EnterpriseHybridRetriever(
+                vector_store=vstore,
+                embedding_provider=document_service.embedding_provider,
+                tenant_id=tenant_id,
+                bm25_index=bm25,
+                top_k=8,
             )
-        return self._managers[tenant_id]
+
+        return ChatManager(
+            session_store=self.session_store,
+            context_manager=self.context_manager,
+            retriever=retriever,
+        )
 
     def create_or_get_session(
         self,
@@ -116,6 +114,7 @@ class ChatService:
         tenant_id: str,
         session_id: Optional[str] = None,
         conversation_id: Optional[str] = None,
+        document_id: Optional[str] = None,
         mode: str = "EXTRACTIVE",
         user_id: str = "default_user",
     ) -> ChatResponse:
@@ -127,6 +126,7 @@ class ChatService:
             exec_mode = ExecutionMode.ENTERPRISE
 
         mgr = self._get_chat_manager(tenant_id)
+        doc_ids = {document_id} if document_id and document_id.strip() else None
         request = ChatTurnRequest(
             query=query,
             session_id=session_id,
@@ -134,6 +134,8 @@ class ChatService:
             tenant_id=tenant_id,
             user_id=user_id,
             mode=exec_mode,
+            document_ids=doc_ids,
+            top_k=8,
         )
 
         start_time = time.perf_counter()
