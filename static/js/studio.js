@@ -1196,6 +1196,7 @@ const Studio = {
     if (!sidebar) return;
 
     if (this.state.chatSidebarCollapsed) {
+      sidebar.style.display = "none";
       sidebar.style.width = "0px";
       sidebar.style.minWidth = "0px";
       sidebar.style.maxWidth = "0px";
@@ -1211,12 +1212,13 @@ const Studio = {
         btn.className = "flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md transition";
       }
     } else {
+      sidebar.style.display = "flex";
       sidebar.style.width = "18rem";
       sidebar.style.minWidth = "18rem";
       sidebar.style.maxWidth = "18rem";
       sidebar.style.opacity = "1";
       sidebar.style.pointerEvents = "auto";
-      sidebar.style.overflow = "visible";
+      sidebar.style.overflow = "hidden";
       sidebar.style.borderRightWidth = "1px";
 
       if (floatingBtn) floatingBtn.classList.add("hidden");

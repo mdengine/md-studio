@@ -26,10 +26,10 @@
   </script>
   <link rel="stylesheet" href="/static/css/studio.css">
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans antialiased">
+<body class="bg-slate-950 text-slate-100 h-screen flex flex-col font-sans antialiased overflow-hidden">
 
   <!-- Top Header Navigation -->
-  <header class="bg-slate-900 border-b border-slate-800 px-6 py-3 flex items-center justify-between sticky top-0 z-40">
+  <header class="bg-slate-900 border-b border-slate-800 px-6 py-3 flex items-center justify-between sticky top-0 z-40 shrink-0">
     <div class="flex items-center space-x-4">
       <div class="flex items-center space-x-2">
         <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white shadow-lg">MD</div>
@@ -60,9 +60,9 @@
     </div>
   </header>
 
-  <div class="flex flex-1 overflow-hidden">
+  <div class="flex flex-1 overflow-hidden min-h-0 w-full">
     <!-- Main Left Sidebar Navigation -->
-    <aside class="sidebar w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0">
+    <aside class="sidebar w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0 h-full">
       <div class="p-4 space-y-1">
         <a href="/dashboard" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
           <span class="text-base">📊</span>
@@ -101,7 +101,7 @@
     </aside>
 
     <!-- Main Content Area: Side-by-Side Collapsible Sessions & Chat Container -->
-    <main class="app-main flex-1 flex overflow-hidden bg-slate-950 relative">
+    <main class="app-main chat-layout flex-1 flex flex-row overflow-hidden bg-slate-950 relative min-w-0 min-h-0 h-full" style="display: flex !important; flex-direction: row !important; height: 100% !important;">
       
       <!-- Floating Button to Reopen Sessions Panel when collapsed -->
       <button id="btn-floating-open-sessions" onclick="Studio.toggleChatSidebar()" class="hidden absolute left-0 top-1/2 -translate-y-1/2 bg-indigo-600 hover:bg-indigo-500 text-white px-2 py-3 rounded-r-xl shadow-2xl z-30 flex flex-col items-center space-y-1 text-xs font-semibold transition group border-t border-r border-b border-indigo-400/40" title="Open Sessions Panel (Restore Sidebar)">
@@ -111,10 +111,10 @@
       </button>
 
       <!-- Collapsible Chat Sessions Sidebar (Side-by-Side Panel) -->
-      <aside id="chat-sessions-sidebar" class="w-72 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0 transition-all duration-300 ease-in-out select-none relative z-20">
+      <aside id="chat-sessions-sidebar" class="w-72 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0 h-full overflow-hidden transition-all duration-200 select-none relative z-20">
         
         <!-- Sessions Header -->
-        <div class="p-4 border-b border-slate-800 space-y-3">
+        <div class="p-4 border-b border-slate-800 space-y-3 shrink-0">
           <div class="flex items-center justify-between">
             <div class="flex items-center space-x-2">
               <span class="text-xs font-bold uppercase tracking-wider text-slate-200">💬 Sessions</span>
@@ -138,12 +138,12 @@
         </div>
 
         <!-- Sessions Scrollable List -->
-        <div class="flex-1 overflow-y-auto p-2 space-y-1.5" id="chat-sessions-list">
+        <div class="flex-1 overflow-y-auto p-2 space-y-1.5 min-h-0" id="chat-sessions-list">
           <div class="text-center py-8 text-xs text-slate-500">Loading conversation history...</div>
         </div>
 
         <!-- Sessions Sidebar Footer -->
-        <div class="p-3 border-t border-slate-800/80 bg-slate-950/40 text-[11px] text-slate-500 flex items-center justify-between">
+        <div class="p-3 border-t border-slate-800/80 bg-slate-950/40 text-[11px] text-slate-500 flex items-center justify-between shrink-0">
           <span class="flex items-center space-x-1.5 text-emerald-400">
             <span class="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse"></span>
             <span>Disk Persisted</span>
@@ -153,7 +153,7 @@
       </aside>
 
       <!-- Main Chat Area (Side-by-Side Flex Child) -->
-      <section class="flex-1 flex flex-col overflow-hidden min-w-0 bg-slate-950">
+      <section class="flex-1 flex flex-col overflow-hidden min-w-0 h-full bg-slate-950 relative min-h-0" id="chat-main-section">
         
         <!-- Chat Controls & Session State Bar -->
         <div class="bg-slate-900 border-b border-slate-800 px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0">
@@ -214,7 +214,7 @@
         </div>
 
         <!-- Chat Stream Messages Container -->
-        <div class="flex-1 overflow-y-auto p-6 space-y-4" id="chat-stream">
+        <div class="flex-1 overflow-y-auto p-6 space-y-4 min-h-0" id="chat-stream">
           
           <!-- Welcome Hero Bubble with Quick Start Prompt Suggestions -->
           <div class="flex items-start space-x-3 max-w-2xl">
@@ -254,7 +254,7 @@
         </div>
 
         <!-- Chat Input Bar Row -->
-        <div class="bg-slate-900 border-t border-slate-800 p-4">
+        <div class="bg-slate-900 border-t border-slate-800 p-4 shrink-0">
           <div class="max-w-4xl mx-auto flex items-center space-x-3">
             <input type="text" id="chat-user-input" placeholder="Ask a question against your ingested presentations or documents (e.g. Explain the dealer onboarding process)..." onkeydown="if(event.key==='Enter')Studio.sendChatTurn()" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
             <button onclick="Studio.sendChatTurn()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-5 py-3 rounded-xl shadow-sm transition shrink-0 flex items-center space-x-1.5">

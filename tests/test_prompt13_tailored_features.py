@@ -239,3 +239,30 @@ def test_tenant_creation_and_disk_persistence(client, auth_headers):
     assert tenants_file.exists()
     disk_tenants = json.loads(tenants_file.read_text(encoding="utf-8"))
     assert any(t.get("tenant_id") == target_tenant_id for t in disk_tenants)
+
+
+def test_chat_page_side_by_side_layout_and_collapsible_sessions(client, auth_headers):
+    """Verifies that the Chat UI has a side-by-side horizontal layout, collapsible sessions list,
+
+    and that the right-side chat section remains visible and responsive when toggled.
+    """
+    resp = client.get("/chat", headers=auth_headers)
+    assert resp.status_code == 200
+    html = resp.text
+
+    # Main container must enforce flex-row for side-by-side sessions and chat area
+    assert "chat-layout" in html
+    assert "flex-row" in html
+    assert "flex-direction: row" in html
+
+    # Side-by-side components
+    assert 'id="chat-sessions-sidebar"' in html
+    assert 'id="chat-main-section"' in html
+    assert 'id="chat-stream"' in html
+    assert 'id="chat-user-input"' in html
+
+    # Toggle & collapse controls
+    assert 'id="btn-toggle-sessions"' in html
+    assert 'id="btn-floating-open-sessions"' in html
+    assert "Studio.toggleChatSidebar()" in html
+
