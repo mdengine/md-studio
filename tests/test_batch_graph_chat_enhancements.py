@@ -167,3 +167,128 @@ def test_global_chat_turn_without_doc_scope(client, auth_headers):
     assert data["document_id"] is None
     assert len(data["citations"]) > 0
     assert len(data["answer"]) > 10
+
+
+def test_chat_citations_pdf_word_ppt_page_numbers_images_and_popup_api(client, auth_headers):
+    """Verify PDF/DOCX/PPTX chat citations carry page/slide numbers, images, metadata, and popup details API."""
+    import io
+    import zipfile
+
+    # 1. Upload multi-page PDF-style markdown (.pdf) with embedded image reference + OCR
+    pdf_md = (
+        "# Document: architecture_guide.pdf\n\n"
+        "## Page 1\n\nIntroduction to distributed gateway architecture.\n\n"
+        "## Page 2\n\nZero-downtime rolling upgrades use blue-green cutover clusters.\n"
+        "![Blue-Green Diagram](architecture_guide_preview.png)\n"
+        "> [OCR: Active cluster routes 100 percent ingress via Envoy proxy.]\n\n"
+        "## Page 3\n\nPost-upgrade verification runs health probes.\n"
+    )
+    r_pdf = client.post(
+        "/api/documents/upload-file",
+        files={"file": ("architecture_guide.pdf", io.BytesIO(pdf_md.encode("utf-8")), "application/pdf")},
+        headers=auth_headers,
+    )
+    assert r_pdf.status_code == 200
+    pdf_id = r_pdf.json()["document"]["document_id"]
+
+    # 2. Upload Word (.docx) binary
+    docx_buf = io.BytesIO()
+    with zipfile.ZipFile(docx_buf, "w") as zf:
+        zf.writestr(
+            "word/document.xml",
+            '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            '<w:body><w:p><w:r><w:t>Module 4: Concurrency Controls</w:t></w:r></w:p>'
+            '<w:p><w:r><w:t>ReentrantReadWriteLock permits multiple parallel reader threads safely.</w:t></w:r></w:p></w:body></w:document>',
+        )
+    r_docx = client.post(
+        "/api/documents/upload-file",
+        files={"file": ("concurrency_handbook.docx", io.BytesIO(docx_buf.getvalue()), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+        headers=auth_headers,
+    )
+    assert r_docx.status_code == 200
+    docx_id = r_docx.json()["document"]["document_id"]
+
+    # 3. Upload PPTX (.pptx) binary
+    pptx_buf = io.BytesIO()
+    with zipfile.ZipFile(pptx_buf, "w") as zf:
+        zf.writestr(
+            "ppt/slides/slide1.xml",
+            '<?xml version="1.0" encoding="UTF-8"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            '<p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Overview Slide</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>',
+        )
+        zf.writestr(
+            "ppt/slides/slide2.xml",
+            '<?xml version="1.0" encoding="UTF-8"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+            '<p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Settlement Architecture</a:t></a:r></a:p><a:p><a:r><a:t>Kafka partitions deliver deterministic ordering guarantees.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>',
+        )
+    r_pptx = client.post(
+        "/api/documents/upload-file",
+        files={"file": ("deck_ordering.pptx", io.BytesIO(pptx_buf.getvalue()), "application/vnd.openxmlformats-officedocument.presentationml.presentation")},
+        headers=auth_headers,
+    )
+    assert r_pptx.status_code == 200
+    pptx_id = r_pptx.json()["document"]["document_id"]
+
+    # Check PDF citation resolves Page 2, metadata, and preview image
+    t_pdf = client.post(
+        "/api/chat/turn",
+        json={"query": "How do zero-downtime rolling upgrades work?", "document_id": pdf_id, "mode": "EXTRACTIVE"},
+        headers=auth_headers,
+    )
+    assert t_pdf.status_code == 200
+    pdf_cits = t_pdf.json()["citations"]
+    assert len(pdf_cits) > 0
+    c0 = pdf_cits[0]
+    assert c0["location_type"] == "pdf"
+    assert c0["page"] == 2
+    assert c0["custom_metadata"]["page_label"] == "Page 2"
+    assert len(c0["custom_metadata"]["images"]) >= 1
+
+    # Verify popup chunk details API & tenant-scoped image serving
+    chk_res = client.get(f"/api/documents/{pdf_id}/chunks/{c0['chunk_id']}", headers=auth_headers)
+    assert chk_res.status_code == 200
+    chk_data = chk_res.json()
+    assert chk_data["location"]["page"] == 2
+    assert chk_data["location"]["location_type"] == "pdf"
+    assert "blue-green" in chk_data["chunk"]["full_content"].lower()
+    assert len(chk_data["images"]) >= 1
+    img_url = chk_data["images"][0]["url"]
+    assert img_url is not None
+    img_res = client.get(img_url, headers=auth_headers)
+    assert img_res.status_code == 200
+    assert img_res.headers["content-type"].startswith("image/")
+
+    # Check Word (.docx) citation carries page & persists across session reload
+    t_docx = client.post(
+        "/api/chat/turn",
+        json={"query": "What does ReentrantReadWriteLock permit?", "document_id": docx_id, "mode": "EXTRACTIVE"},
+        headers=auth_headers,
+    )
+    assert t_docx.status_code == 200
+    docx_data = t_docx.json()
+    assert docx_data["citations"][0]["location_type"] == "docx"
+    assert docx_data["citations"][0]["page"] >= 1
+    assert "Page " in docx_data["citations"][0]["custom_metadata"]["page_label"]
+
+    sess_reload = client.get(f"/api/chat/sessions/{docx_data['session_id']}", headers=auth_headers)
+    assert sess_reload.status_code == 200
+    reloaded_msgs = sess_reload.json()["messages"]
+    assert reloaded_msgs[-1]["citations"][0]["location_type"] == "docx"
+    assert reloaded_msgs[-1]["citations"][0]["page"] >= 1
+
+    # Check PPTX citation carries slide number
+    t_pptx = client.post(
+        "/api/chat/turn",
+        json={"query": "What do Kafka partitions deliver?", "document_id": pptx_id, "mode": "EXTRACTIVE"},
+        headers=auth_headers,
+    )
+    assert t_pptx.status_code == 200
+    pptx_cit = t_pptx.json()["citations"][0]
+    assert pptx_cit["location_type"] == "pptx"
+    assert pptx_cit["slide"] == 2
+    assert pptx_cit["custom_metadata"]["page_label"] == "Slide 2"
+
+    # Verify /chat template renders clickable citation detail modal
+    chat_html = client.get("/chat", headers=auth_headers).text
+    assert 'id="citation-detail-modal"' in chat_html
+    assert "openCitationModal" in client.get("/static/js/studio.js").text

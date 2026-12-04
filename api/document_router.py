@@ -386,6 +386,54 @@ def download_artifact(
     )
 
 
+@router.get("/{document_id}/images/{image_name}")
+def get_document_image_asset(
+    document_id: str,
+    image_name: str,
+    user: UserContext = Depends(get_current_user),
+) -> Response:
+    """Serves an extracted raster image asset inside a tenant-authorized document's artifacts."""
+    clean_name = sanitize_filename(image_name)
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Invalid image filename.")
+    img_path = document_service.get_document_image_path(document_id, clean_name, user.tenant_id)
+    if not img_path:
+        raise HTTPException(status_code=404, detail="Image asset not found.")
+
+    ext = img_path.suffix.lower()
+    mime_map = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+        ".gif": "image/gif",
+        ".bmp": "image/bmp",
+        ".tiff": "image/tiff",
+    }
+    media_type = mime_map.get(ext, "application/octet-stream")
+    return Response(content=img_path.read_bytes(), media_type=media_type)
+
+
+@router.get("/{document_id}/chunks/{chunk_id}")
+def get_document_chunk_details(
+    document_id: str,
+    chunk_id: str,
+    user: UserContext = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Returns full redacted chunk content, page/slide provenance, linked images, and metadata."""
+    from services.chat_service import chat_service, _redact_structure
+
+    resolved = document_service.resolve_chunk_citation_context(
+        document_id=document_id,
+        chunk_id=chunk_id,
+        tenant_id=user.tenant_id,
+    )
+    if not resolved:
+        raise HTTPException(status_code=404, detail="Document or chunk not found.")
+
+    return _redact_structure(resolved, chat_service.redact_text)
+
+
 @router.get("/{document_id}")
 def get_document_details(
     document_id: str,

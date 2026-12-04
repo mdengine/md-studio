@@ -27,6 +27,7 @@ const Studio = {
     currentSearchMode: "hybrid",
     chatSidebarCollapsed: localStorage.getItem("studio-chat-sidebar-collapsed") === "true",
     allChatSessions: [],
+    renderedCitations: {},
   },
 
   escapeHtml(str) {
@@ -1955,18 +1956,11 @@ const Studio = {
           let citHtml = "";
           if (m.citations && m.citations.length > 0) {
             citHtml = `
-              <div class="mt-3 pt-3 border-t border-slate-800 space-y-1">
-                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Grounded Citations:</div>
-                ${m.citations.map((c, idx) => {
-                  const label = c.slide ? `${c.source_uri || c.document_id} (Slide ${c.slide})` : (c.source_uri || c.document_id);
-                  const score = c.confidence_score !== undefined ? c.confidence_score : (c.score !== undefined ? c.score : 1.0);
-                  return `
-                    <div class="text-[11px] text-slate-400 bg-slate-950 border border-slate-800 px-2 py-1 rounded flex items-center justify-between">
-                      <span>[${c.citation_id || idx+1}] ${this.escapeHtml(label)}</span>
-                      <span class="text-[10px] text-emerald-400 font-mono">${(score * 100).toFixed(0)}% Match</span>
-                    </div>
-                  `;
-                }).join("")}
+              <div class="mt-3 pt-3 border-t border-slate-800 space-y-1.5">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                  <span>Grounded Citations (click any citation for full page, chunk, image &amp; metadata):</span>
+                </div>
+                ${m.citations.map((c, idx) => this.renderClickableCitationItem(c, idx)).join("")}
               </div>
             `;
           }
@@ -2115,18 +2109,11 @@ const Studio = {
       let citationsHtml = "";
       if (resp.citations && resp.citations.length > 0) {
         citationsHtml = `
-          <div class="mt-3 pt-3 border-t border-slate-800 space-y-1">
-            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Grounded Citations:</div>
-            ${resp.citations.map((c, idx) => {
-              const label = c.slide ? `${c.source_uri || c.document_id} (Slide ${c.slide})` : (c.source_uri || c.document_id);
-              const score = c.confidence_score !== undefined ? c.confidence_score : (c.score !== undefined ? c.score : 1.0);
-              return `
-                <div class="text-[11px] text-slate-400 bg-slate-950 border border-slate-800 px-2.5 py-1.5 rounded flex items-center justify-between">
-                  <span class="truncate pr-2">[${c.citation_id || idx+1}] ${this.escapeHtml(label)}</span>
-                  <span class="text-[10px] text-emerald-400 font-mono shrink-0">${(score * 100).toFixed(0)}% Match</span>
-                </div>
-              `;
-            }).join("")}
+          <div class="mt-3 pt-3 border-t border-slate-800 space-y-1.5">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Grounded Citations (click any citation for full page, chunk, image &amp; metadata):
+            </div>
+            ${resp.citations.map((c, idx) => this.renderClickableCitationItem(c, idx)).join("")}
           </div>
         `;
       }
@@ -2153,6 +2140,252 @@ const Studio = {
         </div>
       `;
     }
+  },
+
+  formatCitationLocation(c) {
+    const meta = c.custom_metadata || {};
+    const locType = (c.location_type || meta.location_type || "").toLowerCase();
+    if (meta.page_label) return meta.page_label;
+    if (c.slide !== null && c.slide !== undefined) return `Slide ${c.slide}`;
+    if (c.page !== null && c.page !== undefined) {
+      return `Page ${c.page}${meta.is_estimated_page ? " (est.)" : ""}`;
+    }
+    if (meta.sheet !== null && meta.sheet !== undefined) return `Sheet ${meta.sheet}`;
+    if (c.section) return `${c.section}`;
+    if (locType) return locType.toUpperCase();
+    return "Chunk Ref";
+  },
+
+  renderClickableCitationItem(c, idx) {
+    const citKey = `cit_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 8)}`;
+    this.state.renderedCitations[citKey] = c;
+
+    const meta = c.custom_metadata || {};
+    const docName = c.source_uri || meta.filename || c.document_id;
+    const locLabel = this.formatCitationLocation(c);
+    const fmt = (meta.file_type || c.location_type || "doc").toUpperCase();
+    const score = c.confidence_score !== undefined ? c.confidence_score : (c.score !== undefined ? c.score : 1.0);
+    const imgCount = Array.isArray(meta.images) ? meta.images.length : (meta.image_count || 0);
+    const hasImages = imgCount > 0 || Boolean(meta.has_images);
+    const previewSnippet = (c.preview_text || meta.chunk_content || "").replace(/\s+/g, " ").trim().slice(0, 110);
+
+    return `
+      <button type="button" onclick="Studio.openCitationModal('${citKey}')" class="w-full text-left text-[11px] text-slate-300 bg-slate-950/90 hover:bg-slate-900 border border-slate-800 hover:border-indigo-500/80 px-3 py-2 rounded-lg flex flex-col gap-1 transition group cursor-pointer shadow-sm">
+        <div class="flex items-center justify-between gap-2 w-full">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800/80 font-mono text-[10px] font-bold shrink-0">[${idx + 1}]</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold text-[9px] uppercase shrink-0">${this.escapeHtml(fmt)}</span>
+            <span class="font-semibold text-white truncate">${this.escapeHtml(docName)}</span>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="px-2 py-0.5 rounded-full bg-amber-950/80 text-amber-300 border border-amber-700/60 font-medium text-[10px]">
+              📍 ${this.escapeHtml(locLabel)}
+            </span>
+            ${hasImages ? `<span class="px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-700/60 text-[10px]" title="Includes extracted visual/OCR assets">🖼️ ${imgCount || 1}</span>` : ""}
+            <span class="text-[10px] text-emerald-400 font-mono">${(score * 100).toFixed(0)}%</span>
+            <span class="text-[10px] text-indigo-400 group-hover:translate-x-0.5 transition">Inspect ↗</span>
+          </div>
+        </div>
+        ${previewSnippet ? `<div class="text-[10px] text-slate-400 truncate pl-7">${this.escapeHtml(previewSnippet)}...</div>` : ""}
+      </button>
+    `;
+  },
+
+  async openCitationModal(citKey) {
+    const c = this.state.renderedCitations[citKey];
+    if (!c) return;
+
+    const modal = document.getElementById("citation-detail-modal");
+    const badgeEl = document.getElementById("cit-modal-badge");
+    const locPillEl = document.getElementById("cit-modal-location-pill");
+    const scorePillEl = document.getElementById("cit-modal-score-pill");
+    const titleEl = document.getElementById("cit-modal-title");
+    const subEl = document.getElementById("cit-modal-subtitle");
+    const bodyEl = document.getElementById("citation-modal-body");
+    const footerInfoEl = document.getElementById("cit-modal-footer-info");
+    const footerActionsEl = document.getElementById("cit-modal-footer-actions");
+
+    if (!modal || !bodyEl) return;
+
+    const meta = c.custom_metadata || {};
+    const docName = c.source_uri || meta.filename || c.document_id;
+    const fmt = (meta.file_type || c.location_type || "document").toUpperCase();
+    const locLabel = this.formatCitationLocation(c);
+    const score = c.confidence_score !== undefined ? c.confidence_score : (c.score !== undefined ? c.score : 1.0);
+
+    if (badgeEl) badgeEl.innerText = `${fmt} CITATION`;
+    if (locPillEl) locPillEl.innerText = `📍 ${locLabel}`;
+    if (scorePillEl) scorePillEl.innerText = `${(score * 100).toFixed(0)}% Match`;
+    if (titleEl) titleEl.innerText = docName;
+    if (subEl) subEl.innerText = `Document: ${c.document_id} • Chunk: ${c.chunk_id || "N/A"}`;
+
+    if (footerActionsEl) {
+      footerActionsEl.innerHTML = `
+        <a href="/graph?doc_id=${encodeURIComponent(c.document_id)}&doc_name=${encodeURIComponent(docName)}" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition">
+          🕸️ Open in Knowledge Graph
+        </a>
+        <a href="/documents" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
+          📁 Document Library
+        </a>
+      `;
+    }
+
+    bodyEl.innerHTML = `<div class="py-10 text-center text-slate-400">Loading complete chunk, page metadata, and extracted images...</div>`;
+    modal.classList.remove("hidden");
+
+    let details = null;
+    if (c.document_id && c.chunk_id) {
+      try {
+        details = await this.api(`/api/documents/${encodeURIComponent(c.document_id)}/chunks/${encodeURIComponent(c.chunk_id)}`);
+      } catch (e) {
+        console.warn("Falling back to embedded citation payload:", e);
+      }
+    }
+
+    const docInfo = details?.document || {
+      document_id: c.document_id,
+      filename: docName,
+      file_type: fmt.toLowerCase(),
+      file_size_bytes: meta.file_size_bytes,
+      chunks_count: meta.total_chunks,
+    };
+    const locInfo = details?.location || {
+      location_type: c.location_type || meta.location_type || fmt.toLowerCase(),
+      page: c.page ?? meta.page,
+      slide: c.slide ?? meta.slide,
+      sheet: meta.sheet,
+      section: c.section || meta.section,
+      line_start: c.line_start,
+      line_end: c.line_end,
+      page_label: locLabel,
+      is_estimated_page: meta.is_estimated_page,
+    };
+    const chunkInfo = details?.chunk || {
+      chunk_id: c.chunk_id || "N/A",
+      chunk_index: meta.chunk_index,
+      total_chunks: meta.total_chunks,
+      full_content: meta.chunk_content || c.preview_text || "No preview text available.",
+      token_count: meta.token_count,
+      semantic_key: c.semantic_key || meta.semantic_key,
+      parent_chunk_id: meta.parent_chunk_id,
+      previous_chunk_id: null,
+      next_chunk_id: null,
+      section_hierarchy: meta.section_hierarchy || [],
+    };
+    const imagesList = details?.images || meta.images || [];
+    const ocrText = details?.ocr_text || meta.ocr_text || "";
+    const mergedMeta = details?.metadata || meta || {};
+
+    // Update top header pills with server-verified location
+    if (locPillEl && locInfo.page_label) locPillEl.innerText = `📍 ${locInfo.page_label}`;
+    if (subEl) {
+      const secText = locInfo.section ? ` • Section: ${locInfo.section}` : "";
+      const idxText = chunkInfo.chunk_index !== null && chunkInfo.chunk_index !== undefined
+        ? ` • Chunk ${chunkInfo.chunk_index + 1}/${chunkInfo.total_chunks || "?"}`
+        : "";
+      subEl.innerText = `Document: ${docInfo.document_id?.slice(0, 16) || c.document_id}...${idxText}${secText}`;
+    }
+    if (footerInfoEl) {
+      footerInfoEl.innerText = `Format: ${(docInfo.file_type || fmt).toUpperCase()} • ${locInfo.page_label || "Verified"} • Size: ${docInfo.file_size_bytes ? this.formatBytes(docInfo.file_size_bytes) : "N/A"}`;
+    }
+
+    // Build Images Section
+    let imagesHtml = "";
+    if (imagesList && imagesList.length > 0) {
+      imagesHtml = `
+        <div class="space-y-2.5">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-purple-300 flex items-center justify-between">
+            <span>🖼️ Extracted Images &amp; Visual Assets (${imagesList.length})</span>
+            ${ocrText ? `<span class="text-[10px] font-normal text-emerald-400">OCR Text Indexed</span>` : ""}
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            ${imagesList.map(img => `
+              <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2">
+                ${img.url ? `
+                  <div class="bg-slate-900 rounded-lg overflow-hidden border border-slate-800 flex items-center justify-center max-h-56">
+                    <img src="${this.escapeHtml(img.url)}" alt="${this.escapeHtml(img.caption || img.filename)}" class="max-h-56 object-contain" onerror="this.parentElement.innerHTML='<div class=\\'p-4 text-[11px] text-slate-500\\'>Image binary unavailable on disk</div>'">
+                  </div>
+                ` : `
+                  <div class="bg-slate-900 rounded-lg p-3 border border-slate-800 text-[11px] text-slate-400 font-mono">
+                    Ref: ${this.escapeHtml(img.markdown_path || img.filename)}
+                  </div>
+                `}
+                <div class="flex items-center justify-between gap-2 text-[11px]">
+                  <span class="font-semibold text-slate-200 truncate" title="${this.escapeHtml(img.caption || img.filename)}">${this.escapeHtml(img.caption || img.filename)}</span>
+                  ${img.is_preview ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800 shrink-0">Doc Preview</span>` : ""}
+                </div>
+                ${img.ocr_text ? `
+                  <div class="bg-slate-900/80 border border-slate-800 rounded p-2 text-[11px] text-emerald-300/90 leading-relaxed">
+                    <span class="font-bold text-[10px] uppercase text-emerald-400 block mb-0.5">OCR Text:</span>
+                    ${this.escapeHtml(img.ocr_text)}
+                  </div>
+                ` : ""}
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    const lineRange = (locInfo.line_start !== null && locInfo.line_start !== undefined)
+      ? `${locInfo.line_start}${locInfo.line_end ? `–${locInfo.line_end}` : ""}`
+      : "N/A";
+
+    bodyEl.innerHTML = `
+      <!-- Location & Provenance Cards -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+          <div class="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Page / Slide / Loc</div>
+          <div class="text-sm font-bold text-amber-300 mt-0.5">${this.escapeHtml(locInfo.page_label || "N/A")}</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+          <div class="text-[10px] uppercase tracking-wider text-slate-500 font-bold">File Format</div>
+          <div class="text-sm font-bold text-white mt-0.5">${this.escapeHtml((locInfo.location_type || fmt).toUpperCase())}</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+          <div class="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Section / Sheet</div>
+          <div class="text-xs font-semibold text-indigo-300 mt-1 truncate" title="${this.escapeHtml(locInfo.section || "Root")}">${this.escapeHtml(locInfo.section || (locInfo.sheet ? `Sheet ${locInfo.sheet}` : "Root"))}</div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3">
+          <div class="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Tokens / Lines</div>
+          <div class="text-xs font-mono text-slate-200 mt-1">${chunkInfo.token_count ?? "?"} tokens • Lines: ${lineRange}</div>
+        </div>
+      </div>
+
+      <!-- Full Chunk Text Content -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300">📄 Cited Chunk Content</span>
+          <span class="text-[10px] font-mono text-slate-500">ID: ${this.escapeHtml(chunkInfo.chunk_id || "N/A")}</span>
+        </div>
+        <pre class="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs text-slate-100 whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto font-sans">${this.escapeHtml(chunkInfo.full_content || c.preview_text || "")}</pre>
+      </div>
+
+      ${imagesHtml}
+
+      <!-- Full Document & Chunk Metadata Table -->
+      <div class="space-y-2">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-300">🏷️ Provenance &amp; Chunk Metadata</div>
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11px]">
+          <div><span class="text-slate-500">Filename:</span> <span class="text-slate-200 font-medium">${this.escapeHtml(docInfo.filename)}</span></div>
+          <div><span class="text-slate-500">Document ID:</span> <code class="text-indigo-300 font-mono text-[10px]">${this.escapeHtml(docInfo.document_id)}</code></div>
+          <div><span class="text-slate-500">Chunk Index:</span> <span class="text-slate-200">${chunkInfo.chunk_index !== null && chunkInfo.chunk_index !== undefined ? `${chunkInfo.chunk_index + 1} of ${chunkInfo.total_chunks}` : "N/A"}</span></div>
+          <div><span class="text-slate-500">Semantic Key:</span> <code class="text-slate-300 font-mono text-[10px]">${this.escapeHtml(chunkInfo.semantic_key || "N/A")}</code></div>
+          <div><span class="text-slate-500">Parent Chunk ID:</span> <code class="text-slate-300 font-mono text-[10px]">${this.escapeHtml(chunkInfo.parent_chunk_id || "Root / None")}</code></div>
+          <div><span class="text-slate-500">Linkage (Prev / Next):</span> <code class="text-slate-400 font-mono text-[10px]">${chunkInfo.previous_chunk_id ? chunkInfo.previous_chunk_id.slice(0, 8) : "—"} / ${chunkInfo.next_chunk_id ? chunkInfo.next_chunk_id.slice(0, 8) : "—"}</code></div>
+          <div class="sm:col-span-2"><span class="text-slate-500">Section Hierarchy:</span> <span class="text-slate-300">${(chunkInfo.section_hierarchy && chunkInfo.section_hierarchy.length) ? chunkInfo.section_hierarchy.map(h => this.escapeHtml(h)).join(" › ") : (locInfo.section ? this.escapeHtml(locInfo.section) : "Top Level")}</span></div>
+        </div>
+        <details class="bg-slate-950 border border-slate-800/80 rounded-xl p-3">
+          <summary class="text-[11px] font-semibold text-slate-400 cursor-pointer hover:text-slate-200">View Raw Metadata JSON</summary>
+          <pre class="mt-2 text-[10px] font-mono text-slate-300 overflow-x-auto max-h-40">${this.escapeHtml(JSON.stringify(mergedMeta, null, 2))}</pre>
+        </details>
+      </div>
+    `;
+  },
+
+  closeCitationModal() {
+    const modal = document.getElementById("citation-detail-modal");
+    if (modal) modal.classList.add("hidden");
   },
 
   // ==========================================

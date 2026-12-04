@@ -347,13 +347,25 @@ class ChatService:
             enterprise_provider=self._wrap_provider(self.enterprise_provider),
         )
 
-    def _sanitize_persisted_session(self, session_id: str, tenant_id: str) -> None:
-        """Redacts stored session messages so conversation history on disk never preserves secrets."""
+    def _sanitize_persisted_session(
+        self,
+        session_id: str,
+        tenant_id: str,
+        enriched_resp: Optional[ChatResponse] = None,
+    ) -> None:
+        """Syncs enriched citations and redacts stored session messages on disk."""
         try:
             sess = self.session_store.get_session(session_id, tenant_id)
             if not sess:
                 return
             changed = False
+            if enriched_resp is not None and sess.messages:
+                for msg in reversed(sess.messages):
+                    if getattr(msg, "turn_id", None) == enriched_resp.turn_id and msg.role == MessageRole.ASSISTANT:
+                        msg.citations = list(enriched_resp.citations)
+                        msg.evidence_references = [c.format_link() for c in enriched_resp.citations]
+                        changed = True
+                        break
             for msg in sess.messages:
                 if getattr(msg, "content", None):
                     redacted = self.redact_text(msg.content)
@@ -365,6 +377,11 @@ class ChatService:
                         redacted_prev = self.redact_text(cit.preview_text)
                         if redacted_prev != cit.preview_text:
                             cit.preview_text = redacted_prev
+                            changed = True
+                    if getattr(cit, "custom_metadata", None):
+                        redacted_meta = _redact_structure(cit.custom_metadata, self.redact_text)
+                        if redacted_meta != cit.custom_metadata:
+                            cit.custom_metadata = redacted_meta
                             changed = True
             if changed:
                 self.session_store.update_session(sess)
@@ -437,32 +454,47 @@ class ChatService:
             if getattr(resp, "errors", None):
                 resp.errors = [self.redact_text(err) for err in resp.errors]
 
-            # Enrich citations with human-readable filename, location type, and slide number
+            # Enrich citations with filename, location_type, exact page/slide/sheet/section, image refs, and metadata
             for c in resp.citations:
                 if getattr(c, "preview_text", None):
                     c.preview_text = self.redact_text(c.preview_text)
-                doc = document_service.get_document(c.document_id, tenant_id)
-                if doc:
-                    c.source_uri = self.redact_text(doc.filename)
-                    c.source_path = self.redact_text(f"/uploads/{doc.filename}")
-                    if doc.filename.endswith((".pptx", ".ppt")):
-                        c.location_type = "pptx"
-                    if c.slide is None:
-                        if c.chunk_id:
-                            chunks = document_service.get_chunks(c.document_id, tenant_id)
-                            for chk in chunks:
-                                if chk.chunk_id == c.chunk_id:
-                                    loc = getattr(getattr(chk, "lineage", None), "location", None) or getattr(chk, "location", None)
-                                    if loc and getattr(loc, "slide", None):
-                                        c.slide = loc.slide
-                                    break
-                        if c.slide is None and c.preview_text:
-                            m_slide = re.search(r"##\s*Slide\s*(\d+)", c.preview_text)
-                            if m_slide:
-                                c.slide = int(m_slide.group(1))
+                resolved = document_service.resolve_chunk_citation_context(
+                    document_id=c.document_id,
+                    chunk_id=c.chunk_id,
+                    tenant_id=tenant_id,
+                    preview_text=c.preview_text or "",
+                )
+                if resolved:
+                    doc_info = resolved["document"]
+                    loc_info = resolved["location"]
+                    chk_info = resolved["chunk"]
+                    c.source_uri = self.redact_text(doc_info["filename"])
+                    c.source_path = self.redact_text(f"/uploads/{doc_info['filename']}")
+                    c.location_type = loc_info["location_type"]
+                    if c.page is None and loc_info.get("page") is not None:
+                        c.page = loc_info["page"]
+                    if c.slide is None and loc_info.get("slide") is not None:
+                        c.slide = loc_info["slide"]
+                    if c.section is None and loc_info.get("section"):
+                        c.section = self.redact_text(str(loc_info["section"]))
+                    if c.line_start is None and loc_info.get("line_start") is not None:
+                        c.line_start = loc_info["line_start"]
+                    if c.line_end is None and loc_info.get("line_end") is not None:
+                        c.line_end = loc_info["line_end"]
+                    if not getattr(c, "semantic_key", "") and chk_info.get("semantic_key"):
+                        c.semantic_key = str(chk_info["semantic_key"])
 
-            # Guarantee persisted session messages on disk do not retain raw secrets
-            self._sanitize_persisted_session(resp.session_id, tenant_id)
+                    meta_payload = dict(getattr(c, "custom_metadata", {}) or {})
+                    meta_payload.update(resolved["metadata"])
+                    meta_payload["images"] = resolved["images"]
+                    meta_payload["ocr_text"] = resolved["ocr_text"]
+                    meta_payload["chunk_content"] = chk_info.get("full_content", "")
+                    meta_payload["file_size_bytes"] = doc_info.get("file_size_bytes")
+                    meta_payload["token_count"] = chk_info.get("token_count", 0)
+                    c.custom_metadata = _redact_structure(meta_payload, self.redact_text)
+
+            # Guarantee persisted session messages on disk retain enriched metadata with redacted strings
+            self._sanitize_persisted_session(resp.session_id, tenant_id, enriched_resp=resp)
 
             return resp
         except LocalLLMUnavailableError as e:

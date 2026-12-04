@@ -928,6 +928,332 @@ class DocumentService:
                 "file_linkage_manifest": file_linkage_manifest,
             }
 
+    def get_document_artifact_dir(self, document_id: str, tenant_id: str) -> Optional[Path]:
+        """Returns the primary artifact directory path for a document if present."""
+        doc = self.get_document(document_id, tenant_id)
+        if not doc:
+            return None
+        clean_stem = re.sub(r"[^\w\-. ]", "_", Path(doc.filename).stem).strip() or f"doc_{doc.document_id[:8]}"
+        art_dir = ARTIFACTS_DIR / tenant_id / clean_stem
+        if art_dir.exists():
+            return art_dir
+        storage_art_dir = STORAGE_DIR / tenant_id / "documents" / doc.document_id / "artifacts"
+        if storage_art_dir.exists():
+            return storage_art_dir
+        return None
+
+    def list_document_image_assets(self, document_id: str, tenant_id: str) -> List[Dict[str, Any]]:
+        """Collects raster image assets and OCR metadata stored on disk for a document."""
+        art_dir = self.get_document_artifact_dir(document_id, tenant_id)
+        if not art_dir:
+            return []
+        images_dir = art_dir / "images"
+        if not images_dir.exists():
+            return []
+
+        manifest_by_name: Dict[str, Dict[str, Any]] = {}
+        manifest_file = images_dir / "images_manifest.json"
+        if manifest_file.exists():
+            try:
+                raw_mf = json.loads(manifest_file.read_text(encoding="utf-8"))
+                if isinstance(raw_mf, list):
+                    for item in raw_mf:
+                        if isinstance(item, dict):
+                            nm = Path(str(item.get("path") or item.get("filename") or "")).name
+                            if nm:
+                                manifest_by_name[nm] = item
+            except Exception:
+                pass
+
+        raster_exts = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tiff"}
+        assets: List[Dict[str, Any]] = []
+        for fp in sorted(images_dir.iterdir()):
+            if fp.is_file() and fp.suffix.lower() in raster_exts:
+                mf_entry = manifest_by_name.get(fp.name, {})
+                assets.append({
+                    "filename": fp.name,
+                    "url": f"/api/documents/{document_id}/images/{fp.name}",
+                    "size_bytes": fp.stat().st_size,
+                    "is_preview": fp.name.lower().endswith("_preview.png"),
+                    "caption": mf_entry.get("caption") or fp.stem.replace("_", " "),
+                    "ocr_text": mf_entry.get("ocr_text") or "",
+                })
+        return assets
+
+    def get_document_image_path(self, document_id: str, image_filename: str, tenant_id: str) -> Optional[Path]:
+        """Safely resolves an image file path inside the tenant document artifacts images directory."""
+        clean_name = Path(image_filename).name
+        if not clean_name or ".." in clean_name or "/" in image_filename or "\\" in image_filename:
+            return None
+        doc = self.get_document(document_id, tenant_id)
+        if not doc:
+            return None
+        clean_stem = re.sub(r"[^\w\-. ]", "_", Path(doc.filename).stem).strip() or f"doc_{doc.document_id[:8]}"
+        for base in (
+            ARTIFACTS_DIR / tenant_id / clean_stem / "images",
+            STORAGE_DIR / tenant_id / "documents" / doc.document_id / "artifacts" / "images",
+        ):
+            if base.exists():
+                candidate = (base / clean_name).resolve()
+                if candidate.is_file() and candidate.is_relative_to(base.resolve()):
+                    return candidate
+        return None
+
+    def resolve_chunk_citation_context(
+        self,
+        document_id: str,
+        chunk_id: Optional[str],
+        tenant_id: str,
+        preview_text: str = "",
+    ) -> Optional[Dict[str, Any]]:
+        """Resolves rich provenance (page/slide/sheet/section, chunk details, images, OCR, metadata)."""
+        doc = self.get_document(document_id, tenant_id)
+        if not doc:
+            return None
+
+        chunks = self.get_chunks(document_id, tenant_id)
+        target_chk = None
+        chunk_idx = -1
+        for idx, chk in enumerate(chunks):
+            if chunk_id and chk.chunk_id == chunk_id:
+                target_chk = chk
+                chunk_idx = idx
+                break
+
+        if target_chk is None and preview_text:
+            snippet = preview_text.strip()[:80]
+            for idx, chk in enumerate(chunks):
+                if snippet and snippet in (getattr(chk, "sanitized_content", "") or ""):
+                    target_chk = chk
+                    chunk_idx = idx
+                    break
+
+        fname_lower = doc.filename.lower()
+        if fname_lower.endswith(".pdf"):
+            loc_type = "pdf"
+        elif fname_lower.endswith((".pptx", ".ppt")):
+            loc_type = "pptx"
+        elif fname_lower.endswith((".docx", ".doc")):
+            loc_type = "docx"
+        elif fname_lower.endswith((".xlsx", ".xls")):
+            loc_type = "xlsx"
+        elif fname_lower.endswith((".png", ".jpg", ".jpeg", ".tiff", ".bmp", ".webp")):
+            loc_type = "image"
+        elif fname_lower.endswith((".md", ".markdown", ".txt", ".csv")):
+            loc_type = "markdown"
+        else:
+            loc_type = "generic"
+
+        full_doc_text = doc.enriched_content or doc.raw_content or ""
+        chunk_text = getattr(target_chk, "sanitized_content", "") if target_chk else (preview_text or "")
+
+        loc = (
+            (getattr(getattr(target_chk, "lineage", None), "location", None) or getattr(target_chk, "location", None))
+            if target_chk
+            else None
+        )
+        page = getattr(loc, "page", None) if loc else None
+        slide = getattr(loc, "slide", None) if loc else None
+        section = getattr(loc, "section", None) if loc else None
+        line_start = getattr(loc, "line_start", None) if loc else None
+        line_end = getattr(loc, "line_end", None) if loc else None
+
+        # Locate chunk offset in full document markdown to resolve preceding Page / Slide / Sheet / Heading
+        pos = -1
+        if chunk_text and full_doc_text:
+            probe = chunk_text.strip()[:120]
+            if probe:
+                pos = full_doc_text.find(probe)
+            if pos < 0:
+                lines = [ln.strip() for ln in chunk_text.splitlines() if len(ln.strip()) > 18]
+                for ln in lines[:3]:
+                    pos = full_doc_text.find(ln)
+                    if pos >= 0:
+                        break
+        prefix_plus_chunk = (full_doc_text[: max(0, pos) + len(chunk_text[:300])]) if pos >= 0 else chunk_text
+
+        sheet_num: Optional[int] = None
+        is_estimated_page = False
+
+        if slide is None and loc_type == "pptx":
+            slides_found = re.findall(r"##\s*Slide\s*(\d+)", prefix_plus_chunk)
+            if slides_found:
+                slide = int(slides_found[-1])
+            elif chunk_idx >= 0:
+                slide = chunk_idx + 1
+
+        if page is None and loc_type in ("pdf", "docx", "image"):
+            pages_found = re.findall(r"##\s*Page\s*(\d+)", prefix_plus_chunk)
+            if pages_found:
+                page = int(pages_found[-1])
+            elif loc_type == "pdf" and chunk_idx >= 0:
+                page = chunk_idx + 1
+                is_estimated_page = True
+            elif loc_type == "docx":
+                if pos >= 0:
+                    page = max(1, (pos // 2500) + 1)
+                elif chunk_idx >= 0:
+                    page = max(1, (chunk_idx // 2) + 1)
+                else:
+                    page = 1
+                is_estimated_page = True
+            elif loc_type == "image":
+                page = 1
+
+        if loc_type == "xlsx":
+            sheets_found = re.findall(r"##\s*Sheet\s*(\d+)", prefix_plus_chunk)
+            if sheets_found:
+                sheet_num = int(sheets_found[-1])
+            elif chunk_idx >= 0:
+                sheet_num = 1
+
+        if not section:
+            sec_title = getattr(target_chk, "section_title", None) if target_chk else None
+            if sec_title:
+                section = sec_title
+            else:
+                headings = re.findall(r"^#{1,4}\s+(.+)$", prefix_plus_chunk, flags=re.MULTILINE)
+                filtered_h = [
+                    h.strip() for h in headings
+                    if not re.match(r"^(Page|Slide|Sheet)\s+\d+$", h.strip(), re.I)
+                    and not h.strip().startswith(("Document:", "Word Document:", "Presentation:"))
+                ]
+                if filtered_h:
+                    section = filtered_h[-1]
+
+        # Build clear UI page/location label
+        if loc_type == "pptx" and slide is not None:
+            page_label = f"Slide {slide}"
+        elif page is not None:
+            page_label = f"Page {page}{' (est.)' if is_estimated_page else ''}"
+        elif sheet_num is not None:
+            page_label = f"Sheet {sheet_num}"
+        else:
+            page_label = section or "Document Chunk"
+
+        # Resolve inline markdown images, chunk OCR text, and extracted raster images on disk
+        ocr_blocks = re.findall(
+            r"(?:>\s*\[OCR:\s*([^\]]+)\]|###\s*OCR Extracted Text:\s*>?\s*([^\n]+))",
+            chunk_text,
+            flags=re.IGNORECASE,
+        )
+        chunk_ocr_text = " ".join((a or b).strip() for a, b in ocr_blocks if (a or b).strip())
+
+        md_img_refs = re.findall(r"!\[(.*?)\]\((.*?)\)", chunk_text)
+        disk_images = self.list_document_image_assets(document_id, tenant_id)
+        images_payload: List[Dict[str, Any]] = []
+        seen_urls = set()
+
+        for alt_text, rel_path in md_img_refs:
+            img_base = Path(rel_path).name
+            matched_disk = next((d for d in disk_images if d["filename"] == img_base), None)
+            if matched_disk:
+                entry = dict(matched_disk)
+                if alt_text:
+                    entry["caption"] = alt_text
+                if chunk_ocr_text and not entry.get("ocr_text"):
+                    entry["ocr_text"] = chunk_ocr_text
+                seen_urls.add(entry["url"])
+                images_payload.append(entry)
+            else:
+                images_payload.append({
+                    "filename": img_base or rel_path,
+                    "url": None,
+                    "caption": alt_text or "Embedded Image Reference",
+                    "markdown_path": rel_path,
+                    "ocr_text": chunk_ocr_text,
+                    "is_preview": False,
+                })
+
+        # Include non-preview extracted images from the document, plus preview PNG fallback if no specific image found
+        for d in disk_images:
+            if d["url"] not in seen_urls and (not d["is_preview"] or len(images_payload) == 0):
+                entry = dict(d)
+                if chunk_ocr_text and not entry.get("ocr_text"):
+                    entry["ocr_text"] = chunk_ocr_text
+                seen_urls.add(entry["url"])
+                images_payload.append(entry)
+                if len(images_payload) >= 4:
+                    break
+
+        hierarchy = list(getattr(target_chk, "section_hierarchy", []) or []) if target_chk else []
+        raw_meta_obj = getattr(target_chk, "metadata", None) if target_chk else None
+        raw_chk_meta: Dict[str, Any] = {}
+        if isinstance(raw_meta_obj, dict):
+            raw_chk_meta = dict(raw_meta_obj)
+        elif raw_meta_obj is not None:
+            if callable(getattr(raw_meta_obj, "to_dict", None)):
+                raw_chk_meta = dict(raw_meta_obj.to_dict() or {})
+            elif hasattr(raw_meta_obj, "__dict__"):
+                for k, v in vars(raw_meta_obj).items():
+                    if not k.startswith("_") and isinstance(v, (str, int, float, bool, list, dict)) and v not in (None, "", [], {}):
+                        raw_chk_meta[k] = v
+        if loc_type == "image" and images_payload:
+            images_payload[0]["ocr_text"] = images_payload[0].get("ocr_text") or chunk_ocr_text
+
+        return {
+            "document": {
+                "document_id": doc.document_id,
+                "filename": doc.filename,
+                "file_type": doc.file_type,
+                "file_size_bytes": doc.file_size_bytes,
+                "status": doc.status,
+                "created_at": doc.created_at,
+                "chunks_count": doc.chunks_count,
+                "tables_count": doc.tables_count,
+                "images_count": doc.images_count,
+                "ocr_operations_count": doc.ocr_operations_count,
+            },
+            "chunk": {
+                "chunk_id": target_chk.chunk_id if target_chk else (chunk_id or ""),
+                "chunk_index": chunk_idx if chunk_idx >= 0 else None,
+                "total_chunks": len(chunks),
+                "full_content": chunk_text,
+                "token_count": len(chunk_text.split()),
+                "semantic_key": getattr(target_chk, "semantic_key", None) if target_chk else None,
+                "parent_chunk_id": getattr(target_chk, "parent_chunk_id", None) if target_chk else None,
+                "child_chunk_ids": list(getattr(target_chk, "child_chunk_ids", []) or []) if target_chk else [],
+                "previous_chunk_id": getattr(target_chk, "previous_chunk_id", None) if target_chk else None,
+                "next_chunk_id": getattr(target_chk, "next_chunk_id", None) if target_chk else None,
+                "document_title": getattr(target_chk, "document_title", None) if target_chk else doc.filename,
+                "section_title": section,
+                "section_hierarchy": hierarchy,
+            },
+            "location": {
+                "location_type": loc_type,
+                "page": page,
+                "slide": slide,
+                "sheet": sheet_num,
+                "section": section,
+                "line_start": line_start,
+                "line_end": line_end,
+                "is_estimated_page": is_estimated_page,
+                "page_label": page_label,
+            },
+            "images": images_payload,
+            "ocr_text": chunk_ocr_text,
+            "metadata": {
+                "document_id": doc.document_id,
+                "filename": doc.filename,
+                "file_type": doc.file_type,
+                "location_type": loc_type,
+                "page": page,
+                "slide": slide,
+                "sheet": sheet_num,
+                "page_label": page_label,
+                "section": section,
+                "section_hierarchy": hierarchy,
+                "is_estimated_page": is_estimated_page,
+                "semantic_key": getattr(target_chk, "semantic_key", None) if target_chk else None,
+                "parent_chunk_id": getattr(target_chk, "parent_chunk_id", None) if target_chk else None,
+                "chunk_index": chunk_idx if chunk_idx >= 0 else None,
+                "total_chunks": len(chunks),
+                "has_images": len(images_payload) > 0,
+                "image_count": len(images_payload),
+                **raw_chk_meta,
+            },
+        }
+
     def search_documents(
         self,
         query: str,
