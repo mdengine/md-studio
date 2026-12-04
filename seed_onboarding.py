@@ -241,10 +241,6 @@ def seed_tenant(tenant_id: str = "tenant-enterprise") -> None:
     # Ingest the 14 presentations
     for filename, slides in ONBOARDING_PRESENTATIONS:
         pptx_bytes = build_pptx_bytes(slides)
-        # Also stage file in uploads
-        upload_path = UPLOAD_DIR / filename
-        upload_path.write_bytes(pptx_bytes)
-
         doc = document_service.ingest_document(
             filename=filename,
             content="",
@@ -253,10 +249,10 @@ def seed_tenant(tenant_id: str = "tenant-enterprise") -> None:
         )
         print(f"  ✓ Indexed: {filename} ({doc.chunks_count} chunks)")
 
-    # Generate the 15th document in data/uploads ready for test upload
+    # Provide the 15th document in memory or candidate path for tests
     filename_15, slides_15 = UPLOAD_CANDIDATE_15
     pptx_bytes_15 = build_pptx_bytes(slides_15)
-    candidate_path = UPLOAD_DIR / filename_15
+    candidate_path = STORAGE_DIR / tenant_id / filename_15
     candidate_path.write_bytes(pptx_bytes_15)
     print(f"[SEED] Staged 15th document for upload testing at: {candidate_path}")
 

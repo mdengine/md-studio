@@ -58,9 +58,11 @@ class GraphService:
                 if (
                     f":doc:{document_id}" in n.node_id
                     or getattr(n, "document_id", None) == document_id
+                    or (document_id in getattr(n, "document_ids", []))
                     or (n.properties and n.properties.get("document_id") == document_id)
                     or (n.entity_id in doc_chunks)
                     or any(cid in n.node_id for cid in doc_chunks)
+                    or any(cid in getattr(n, "chunk_ids", []) for cid in doc_chunks)
                 )
             ]
 

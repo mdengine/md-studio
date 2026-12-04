@@ -22,6 +22,7 @@ for d in (DATA_DIR, UPLOAD_DIR, STORAGE_DIR, CACHE_DIR, ARTIFACTS_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 STUDIO_ENV = os.environ.get("STUDIO_ENV", "development").lower()
+STUDIO_LOG_LEVEL = os.environ.get("STUDIO_LOG_LEVEL", "INFO").upper()
 DEFAULT_TENANT = os.environ.get("STUDIO_DEFAULT_TENANT", "tenant-enterprise")
 ALLOWED_EXTENSIONS: Set[str] = {
     ".pdf", ".docx", ".doc", ".pptx", ".ppt", ".xlsx", ".xls",

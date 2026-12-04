@@ -44,12 +44,19 @@ class EvaluationService:
         if tenant_id not in self._datasets:
             self._datasets[tenant_id] = {}
             self._runs[tenant_id] = {}
-            # Restore from disk if available
+            # Restore datasets and runs from disk if available
             eval_dir = STORAGE_DIR / tenant_id / "benchmarks"
             if eval_dir.exists():
+                import json
+                for f in eval_dir.glob("dataset_*.json"):
+                    try:
+                        data = json.loads(f.read_text(encoding="utf-8"))
+                        ds = EvaluationDataset.from_dict(data)
+                        self._datasets[tenant_id][ds.dataset_id] = ds
+                    except Exception:
+                        pass
                 for f in eval_dir.glob("run_*.json"):
                     try:
-                        import json
                         data = json.loads(f.read_text(encoding="utf-8"))
                         # Reconstruct light representation
                         from md_generator.evaluation.models import BenchmarkRun
@@ -123,6 +130,19 @@ class EvaluationService:
             ds.name = name
 
         self._datasets[tenant_id][ds.dataset_id] = ds
+
+        # Persist synthetic dataset atomically so cold-start recovery restores full datasets
+        try:
+            import json
+            eval_dir = STORAGE_DIR / tenant_id / "benchmarks"
+            eval_dir.mkdir(parents=True, exist_ok=True)
+            ds_file = eval_dir / f"dataset_{ds.dataset_id}.json"
+            tmp_ds = eval_dir / f"dataset_{ds.dataset_id}.json.tmp"
+            tmp_ds.write_text(json.dumps(ds.to_dict(), indent=2), encoding="utf-8")
+            tmp_ds.replace(ds_file)
+        except Exception:
+            pass
+
         return ds
 
     def run_benchmark(
@@ -133,7 +153,7 @@ class EvaluationService:
     ) -> BenchmarkRun:
         self._ensure_tenant(tenant_id)
         dataset = self.get_dataset(dataset_id, tenant_id)
-        if not dataset:
+        if dataset is None:
             raise HTTPException(status_code=404, detail="Dataset not found.")
 
         document_service._ensure_tenant_resources(tenant_id)

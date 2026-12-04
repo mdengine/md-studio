@@ -2,12 +2,13 @@ from __future__ import annotations
 
 """Enterprise MD Studio — FastAPI Application Entrypoint."""
 
+import logging
 from pathlib import Path
 import sys
 
-# Ensure md-generator core library is in sys.path
-CORE_SRC = Path(r"c:\Task\Project\md-generator\src").resolve()
-if str(CORE_SRC) not in sys.path:
+# Ensure md-generator core library is in sys.path (portable across Windows/Linux/Docker)
+CORE_SRC = (Path(__file__).resolve().parent.parent / "md-generator" / "src").resolve()
+if CORE_SRC.exists() and str(CORE_SRC) not in sys.path:
     sys.path.insert(0, str(CORE_SRC))
 
 from fastapi import FastAPI, Request
@@ -23,7 +24,13 @@ from api import (
     evaluation_router,
     stats_router,
 )
-from config import BASE_DIR
+from config import BASE_DIR, STUDIO_LOG_LEVEL
+
+if not logging.getLogger().handlers:
+    logging.basicConfig(
+        level=getattr(logging, STUDIO_LOG_LEVEL, logging.INFO),
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    )
 
 
 app = FastAPI(

@@ -1,0 +1,54 @@
+name: MD Studio Cross-Platform CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test-matrix:
+    name: Pytest (${{ matrix.os }} / Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install Core Engine & Studio Dependencies
+        run: |
+          python -m pip install -U pip
+          pip install -r md-studio/requirements.txt
+
+      - name: Run P0 Security, OS Crash Lock & Cold-Start Gates
+        run: |
+          python -m pytest md-studio/tests/test_p0_pii_redaction.py md-studio/tests/test_p0_process_crash_recovery.py md-studio/tests/test_p0_cold_start_recovery.py -v
+
+      - name: Run Complete Studio Test Suite
+        run: |
+          python -m pytest md-studio/tests -v
+
+  docker-build-and-smoke:
+    name: Docker Non-Root Build & Linux Runtime Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Production Docker Image
+        run: |
+          docker build -t enterprise-md-studio:ci -f md-studio/Dockerfile .
+
+      - name: Run Studio Test Suite Inside Linux Container
+        run: |
+          docker run --rm enterprise-md-studio:ci python -m pytest tests/test_p0_pii_redaction.py tests/test_p0_process_crash_recovery.py tests/test_p0_cold_start_recovery.py -v
+
+      - name: Verify Non-Root UID and Production Healthcheck
+        run: |
+          docker run --rm -e STUDIO_ENV=production -e STUDIO_SECRET_KEY=ci_super_strong_production_secret_key_min_32_chars enterprise-md-studio:ci id -u | grep -qx "10001"

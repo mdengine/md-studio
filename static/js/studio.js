@@ -14,6 +14,13 @@ const Studio = {
     userRole: "admin",
     queuedFiles: [],
     allGraphNodes: [],
+    allGraphEdges: [],
+    filteredGraphNodes: [],
+    filteredGraphEdges: [],
+    graphViewMode: "neo4j",
+    d3Simulation: null,
+    d3Zoom: null,
+    physicsFrozen: false,
     selectedNodeId: null,
     currentArtifacts: null,
     activeArtifactTab: "tab-markdown",
@@ -38,6 +45,41 @@ const Studio = {
     const sizes = ["Bytes", "KB", "MB", "GB"];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
+  },
+
+  copyToClipboard(text, btn) {
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        if (btn) {
+          const original = btn.innerText;
+          btn.innerText = "✓ Copied!";
+          setTimeout(() => { btn.innerText = original; }, 1800);
+        }
+      }).catch(() => {
+        this.fallbackCopy(text, btn);
+      });
+    } else {
+      this.fallbackCopy(text, btn);
+    }
+  },
+
+  fallbackCopy(text, btn) {
+    const el = document.createElement("textarea");
+    el.value = text;
+    document.body.appendChild(el);
+    el.select();
+    try {
+      document.execCommand("copy");
+      if (btn) {
+        const original = btn.innerText;
+        btn.innerText = "✓ Copied!";
+        setTimeout(() => { btn.innerText = original; }, 1800);
+      }
+    } catch (e) {
+      console.warn("Copy failed:", e);
+    }
+    document.body.removeChild(el);
   },
 
   async init() {
@@ -943,11 +985,65 @@ const Studio = {
   },
 
   // ==========================================
-  // 3. Knowledge Graph Logic & Inspector
+  // 3. Knowledge Graph Logic, Neo4j Visualizer & Linkage Tree
   // ==========================================
+  setGraphViewMode(mode) {
+    this.state.graphViewMode = mode;
+
+    // 1. Toggle mode button styles
+    const btnNeo4j = document.getElementById("btn-view-neo4j");
+    const btnLinkage = document.getElementById("btn-view-linkage");
+    const btnGrid = document.getElementById("btn-view-grid");
+
+    const activeCls = "flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-indigo-600 text-white shadow transition";
+    const inactiveCls = "flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition";
+
+    if (btnNeo4j) btnNeo4j.className = mode === "neo4j" ? activeCls : inactiveCls;
+    if (btnLinkage) btnLinkage.className = mode === "linkage" ? activeCls : inactiveCls;
+    if (btnGrid) btnGrid.className = mode === "grid" ? activeCls : inactiveCls;
+
+    // 2. Toggle container visibility
+    const cNeo4j = document.getElementById("graph-neo4j-container");
+    const cLinkage = document.getElementById("graph-linkage-container");
+    const cGrid = document.getElementById("graph-nodes-container");
+
+    if (cNeo4j) cNeo4j.classList.toggle("hidden", mode !== "neo4j");
+    if (cLinkage) cLinkage.classList.toggle("hidden", mode !== "linkage");
+    if (cGrid) cGrid.classList.toggle("hidden", mode !== "grid");
+
+    // 3. Update title and hint text
+    const title = document.getElementById("canvas-view-title");
+    const hint = document.getElementById("canvas-view-hint");
+
+    if (mode === "neo4j") {
+      if (title) title.innerHTML = "🕸️ Interactive Neo4j Topology Network";
+      if (hint) hint.innerText = "Drag nodes • Scroll to zoom • Click node to inspect linkages";
+    } else if (mode === "linkage") {
+      if (title) title.innerHTML = "🌳 Structural Linkage Pipeline Hierarchy";
+      if (hint) hint.innerText = "Hierarchical traceability: Documents ➔ Sections ➔ Chunks ➔ Tables & Entities";
+    } else {
+      if (title) title.innerHTML = "📋 Topological Node Inventory Grid";
+      if (hint) hint.innerText = "Card overview of all indexed graph entities & properties";
+    }
+
+    this.renderActiveGraphView();
+  },
+
+  renderActiveGraphView() {
+    const nodes = this.state.filteredGraphNodes || [];
+    const edges = this.state.filteredGraphEdges || [];
+
+    if (this.state.graphViewMode === "neo4j") {
+      this.renderNeo4jGraph(nodes, edges);
+    } else if (this.state.graphViewMode === "linkage") {
+      this.renderLinkageTree(nodes, edges);
+    } else {
+      this.renderGraphNodes(nodes);
+    }
+  },
+
   async loadGraphView() {
     const summaryText = document.getElementById("graph-summary-text");
-    const container = document.getElementById("graph-nodes-container");
     const countBadge = document.getElementById("nodes-count-badge");
     const docSelect = document.getElementById("graph-doc-filter");
 
@@ -971,39 +1067,45 @@ const Studio = {
         return;
       }
 
-      // Default: Load global graph topology
+      // 3. Default: Load global graph topology
       const summary = await this.api("/api/graph/summary");
       if (summaryText) {
         summaryText.innerText = `Topology: ${summary.total_nodes} nodes, ${summary.total_edges} relations in tenant '${this.state.currentTenant}'`;
       }
 
-      const subgraph = await this.api("/api/graph/subgraph?limit=100");
-      this.state.allGraphNodes = subgraph.nodes;
+      const subgraph = await this.api("/api/graph/subgraph?limit=150");
+      this.state.allGraphNodes = subgraph.nodes || [];
+      this.state.allGraphEdges = subgraph.edges || [];
+      this.state.filteredGraphNodes = [...this.state.allGraphNodes];
+      this.state.filteredGraphEdges = [...this.state.allGraphEdges];
 
-      if (countBadge) countBadge.innerText = `${subgraph.nodes.length} nodes loaded`;
-      this.renderGraphNodes(subgraph.nodes);
+      if (countBadge) countBadge.innerText = `${this.state.filteredGraphNodes.length} loaded`;
+      this.updateHudStats();
+      this.renderActiveGraphView();
     } catch (e) {
-      if (container) container.innerHTML = `<div class="text-rose-400 text-xs">Failed to load graph: ${e.message}</div>`;
+      console.error("Failed to load graph view:", e);
+      if (summaryText) summaryText.innerText = `Failed to load graph: ${e.message}`;
     }
   },
 
   async filterGraphByDocument(docId, docName = "") {
     const summaryText = document.getElementById("graph-summary-text");
-    const container = document.getElementById("graph-nodes-container");
     const countBadge = document.getElementById("nodes-count-badge");
     const docSelect = document.getElementById("graph-doc-filter");
 
     if (countBadge) countBadge.innerText = "loading...";
-    if (container) container.innerHTML = `<div class="flex items-center justify-center h-full text-xs text-slate-500 py-16">Filtering graph nodes for document...</div>`;
 
     try {
-      let endpoint = "/api/graph/subgraph?limit=150";
+      let endpoint = "/api/graph/subgraph?limit=200";
       if (docId) {
         endpoint += `&document_id=${encodeURIComponent(docId)}`;
       }
 
       const subgraph = await this.api(endpoint);
-      this.state.allGraphNodes = subgraph.nodes;
+      this.state.allGraphNodes = subgraph.nodes || [];
+      this.state.allGraphEdges = subgraph.edges || [];
+      this.state.filteredGraphNodes = [...this.state.allGraphNodes];
+      this.state.filteredGraphEdges = [...this.state.allGraphEdges];
 
       const name = docName || (docSelect?.selectedOptions?.[0]?.text?.replace(/^📄\s*/, '')) || docId;
       if (summaryText) {
@@ -1014,13 +1116,464 @@ const Studio = {
         }
       }
 
-      if (countBadge) countBadge.innerText = `${subgraph.nodes.length} nodes loaded`;
-      this.renderGraphNodes(subgraph.nodes);
+      if (countBadge) countBadge.innerText = `${this.state.filteredGraphNodes.length} loaded`;
+      this.updateHudStats();
+      this.renderActiveGraphView();
     } catch (e) {
-      if (container) container.innerHTML = `<div class="text-rose-400 text-xs">Failed to filter graph: ${e.message}</div>`;
+      console.error("Failed to filter graph:", e);
+      if (summaryText) summaryText.innerText = `Failed to filter graph: ${e.message}`;
     }
   },
 
+  filterGraph() {
+    const query = (document.getElementById("graph-search")?.value || "").toLowerCase().trim();
+    const type = (document.getElementById("graph-type-filter")?.value || "").toLowerCase().trim();
+    const rel = (document.getElementById("graph-rel-filter")?.value || "").trim();
+
+    let filteredNodes = [...this.state.allGraphNodes];
+    if (type) {
+      filteredNodes = filteredNodes.filter(n => (n.entity_type || "").toLowerCase() === type);
+    }
+    if (query) {
+      filteredNodes = filteredNodes.filter(n => 
+        (n.name || "").toLowerCase().includes(query) || 
+        (n.node_id || "").toLowerCase().includes(query) ||
+        (n.qualified_name || "").toLowerCase().includes(query)
+      );
+    }
+
+    const nodeIds = new Set(filteredNodes.map(n => n.node_id));
+    let filteredEdges = this.state.allGraphEdges.filter(e => 
+      nodeIds.has(e.source_id) && nodeIds.has(e.target_id)
+    );
+    if (rel) {
+      filteredEdges = filteredEdges.filter(e => e.relationship_type === rel);
+    }
+
+    this.state.filteredGraphNodes = filteredNodes;
+    this.state.filteredGraphEdges = filteredEdges;
+
+    const countBadge = document.getElementById("nodes-count-badge");
+    if (countBadge) countBadge.innerText = `${filteredNodes.length} loaded`;
+    this.updateHudStats();
+    this.renderActiveGraphView();
+  },
+
+  resetGraphFilters() {
+    const s = document.getElementById("graph-search");
+    const t = document.getElementById("graph-type-filter");
+    const r = document.getElementById("graph-rel-filter");
+    const d = document.getElementById("graph-doc-filter");
+    if (s) s.value = "";
+    if (t) t.value = "";
+    if (r) r.value = "";
+    if (d) d.value = "";
+    this.filterGraphByDocument("");
+  },
+
+  updateHudStats() {
+    const hud = document.getElementById("hud-stats");
+    if (hud) {
+      const n = (this.state.filteredGraphNodes || []).length;
+      const r = (this.state.filteredGraphEdges || []).length;
+      hud.innerText = `Nodes: ${n} | Relations: ${r}`;
+    }
+  },
+
+  getNodeColor(type) {
+    switch ((type || "").toLowerCase()) {
+      case "document": return "#6366f1"; // Indigo
+      case "section": return "#10b981";  // Emerald
+      case "chunk": return "#0284c7";    // Sky
+      case "table": return "#f59e0b";    // Amber
+      case "entity":
+      case "concept": return "#8b5cf6";  // Purple
+      default: return "#64748b";         // Slate
+    }
+  },
+
+  getNodeRadius(type) {
+    switch ((type || "").toLowerCase()) {
+      case "document": return 22;
+      case "section": return 18;
+      case "chunk": return 15;
+      case "table": return 16;
+      case "entity":
+      case "concept": return 14;
+      default: return 14;
+    }
+  },
+
+  getNodeIcon(type) {
+    switch ((type || "").toLowerCase()) {
+      case "document": return "📄";
+      case "section": return "📑";
+      case "chunk": return "🧩";
+      case "table": return "📊";
+      case "entity":
+      case "concept": return "💡";
+      default: return "⚪";
+    }
+  },
+
+  // ------------------------------------------
+  // Mode 1: Interactive Neo4j Force Network (D3)
+  // ------------------------------------------
+  renderNeo4jGraph(nodes, edges) {
+    const container = document.getElementById("graph-neo4j-container");
+    const svgEl = document.getElementById("neo4j-svg");
+    if (!container || !svgEl) return;
+
+    if (this.state.d3Simulation) {
+      this.state.d3Simulation.stop();
+      this.state.d3Simulation = null;
+    }
+
+    if (typeof d3 === "undefined") {
+      container.innerHTML = `<div class="flex items-center justify-center h-full text-xs text-rose-400">D3.js library not loaded. Switch to Card Grid view.</div>`;
+      return;
+    }
+
+    const width = container.clientWidth || 800;
+    const height = container.clientHeight || 540;
+
+    const svg = d3.select(svgEl);
+    const viewport = d3.select("#neo4j-viewport");
+
+    // Clear layers
+    d3.select("#neo4j-links-layer").selectAll("*").remove();
+    d3.select("#neo4j-link-labels-layer").selectAll("*").remove();
+    d3.select("#neo4j-nodes-layer").selectAll("*").remove();
+
+    if (nodes.length === 0) {
+      d3.select("#neo4j-nodes-layer")
+        .append("text")
+        .attr("x", width / 2)
+        .attr("y", height / 2)
+        .attr("text-anchor", "middle")
+        .attr("fill", "#64748b")
+        .attr("font-size", "13px")
+        .text("No graph nodes matching current filter criteria.");
+      return;
+    }
+
+    // Setup zoom
+    const zoom = d3.zoom()
+      .scaleExtent([0.15, 4])
+      .on("zoom", (event) => {
+        viewport.attr("transform", event.transform);
+      });
+    svg.call(zoom);
+    this.state.d3Zoom = zoom;
+
+    // Build D3 node and link arrays
+    const nodeMap = new Map();
+    const d3Nodes = nodes.map(n => {
+      const obj = { id: n.node_id, ...n };
+      nodeMap.set(n.node_id, obj);
+      return obj;
+    });
+
+    const d3Links = [];
+    (edges || []).forEach(e => {
+      if (nodeMap.has(e.source_id) && nodeMap.has(e.target_id)) {
+        d3Links.push({
+          source: e.source_id,
+          target: e.target_id,
+          relationship_type: e.relationship_type,
+          ...e
+        });
+      }
+    });
+
+    // Create force simulation
+    const simulation = d3.forceSimulation(d3Nodes)
+      .force("link", d3.forceLink(d3Links).id(d => d.id).distance(d => d.relationship_type === "CONTAINS_CHUNK" ? 95 : 125))
+      .force("charge", d3.forceManyBody().strength(-240))
+      .force("center", d3.forceCenter(width / 2, height / 2))
+      .force("collision", d3.forceCollide().radius(d => this.getNodeRadius(d.entity_type) + 14));
+
+    this.state.d3Simulation = simulation;
+    this.state.physicsFrozen = false;
+    const btnPhys = document.getElementById("btn-toggle-physics");
+    if (btnPhys) btnPhys.innerText = "⏸ Freeze";
+
+    // 1. Draw Links
+    const link = d3.select("#neo4j-links-layer")
+      .selectAll("line")
+      .data(d3Links)
+      .join("line")
+      .attr("stroke", "#475569")
+      .attr("stroke-width", 1.8)
+      .attr("stroke-opacity", 0.7)
+      .attr("marker-end", "url(#arrow-default)");
+
+    // 2. Draw Link Labels
+    const linkLabelGroup = d3.select("#neo4j-link-labels-layer")
+      .selectAll("g")
+      .data(d3Links)
+      .join("g")
+      .attr("class", "link-label-group pointer-events-none select-none");
+
+    linkLabelGroup.append("rect")
+      .attr("rx", 3)
+      .attr("ry", 3)
+      .attr("fill", "#090d16")
+      .attr("fill-opacity", 0.85)
+      .attr("stroke", "#334155")
+      .attr("stroke-width", 0.6)
+      .attr("x", -32)
+      .attr("y", -7)
+      .attr("width", 64)
+      .attr("height", 14);
+
+    linkLabelGroup.append("text")
+      .attr("font-size", "8px")
+      .attr("font-family", "ui-monospace, monospace")
+      .attr("fill", "#94a3b8")
+      .attr("text-anchor", "middle")
+      .attr("dy", "3")
+      .text(d => (d.relationship_type || "").replace(/_/g, " ").slice(0, 14));
+
+    // 3. Draw Nodes
+    const node = d3.select("#neo4j-nodes-layer")
+      .selectAll("g")
+      .data(d3Nodes)
+      .join("g")
+      .attr("class", "graph-node cursor-pointer")
+      .call(d3.drag()
+        .on("start", (event, d) => {
+          if (!event.active && !this.state.physicsFrozen) simulation.alphaTarget(0.3).restart();
+          d.fx = d.x;
+          d.fy = d.y;
+        })
+        .on("drag", (event, d) => {
+          d.fx = event.x;
+          d.fy = event.y;
+        })
+        .on("end", (event, d) => {
+          if (!event.active && !this.state.physicsFrozen) simulation.alphaTarget(0);
+          d.fx = null;
+          d.fy = null;
+        })
+      );
+
+    // Node outer circle
+    node.append("circle")
+      .attr("r", d => this.getNodeRadius(d.entity_type))
+      .attr("fill", d => this.getNodeColor(d.entity_type))
+      .attr("stroke", d => d.id === this.state.selectedNodeId ? "#ffffff" : "#0f172a")
+      .attr("stroke-width", d => d.id === this.state.selectedNodeId ? 3.5 : 2)
+      .attr("filter", d => d.id === this.state.selectedNodeId ? "url(#glow-effect)" : null);
+
+    // Node icon
+    node.append("text")
+      .attr("text-anchor", "middle")
+      .attr("dy", "4")
+      .attr("font-size", d => d.entity_type === "document" ? "12px" : "10px")
+      .attr("pointer-events", "none")
+      .text(d => this.getNodeIcon(d.entity_type));
+
+    // Node label below
+    node.append("text")
+      .attr("text-anchor", "middle")
+      .attr("dy", d => this.getNodeRadius(d.entity_type) + 12)
+      .attr("font-size", "10px")
+      .attr("font-weight", "500")
+      .attr("fill", "#cbd5e1")
+      .attr("pointer-events", "none")
+      .text(d => {
+        const name = d.name || d.id;
+        return name.length > 16 ? name.slice(0, 14) + "…" : name;
+      });
+
+    // 4. Interactivity (Hover & Selection)
+    node.on("click", (event, d) => {
+      event.stopPropagation();
+      this.selectGraphNode(d.id);
+    });
+
+    node.on("mouseenter", (event, d) => {
+      const neighborIds = new Set([d.id]);
+      d3Links.forEach(l => {
+        const sId = typeof l.source === "object" ? l.source.id : l.source;
+        const tId = typeof l.target === "object" ? l.target.id : l.target;
+        if (sId === d.id) neighborIds.add(tId);
+        if (tId === d.id) neighborIds.add(sId);
+      });
+
+      node.attr("opacity", n => neighborIds.has(n.id) ? 1 : 0.22);
+      link.attr("stroke-opacity", l => {
+        const sId = typeof l.source === "object" ? l.source.id : l.source;
+        const tId = typeof l.target === "object" ? l.target.id : l.target;
+        return (sId === d.id || tId === d.id) ? 1 : 0.08;
+      }).attr("stroke", l => {
+        const sId = typeof l.source === "object" ? l.source.id : l.source;
+        const tId = typeof l.target === "object" ? l.target.id : l.target;
+        return (sId === d.id || tId === d.id) ? "#818cf8" : "#475569";
+      }).attr("marker-end", l => {
+        const sId = typeof l.source === "object" ? l.source.id : l.source;
+        const tId = typeof l.target === "object" ? l.target.id : l.target;
+        return (sId === d.id || tId === d.id) ? "url(#arrow-highlight)" : "url(#arrow-default)";
+      });
+    });
+
+    node.on("mouseleave", () => {
+      node.attr("opacity", 1);
+      link.attr("stroke-opacity", 0.7)
+        .attr("stroke", "#475569")
+        .attr("marker-end", "url(#arrow-default)");
+    });
+
+    // 5. Simulation Tick
+    simulation.on("tick", () => {
+      link
+        .attr("x1", d => d.source.x)
+        .attr("y1", d => d.source.y)
+        .attr("x2", d => d.target.x)
+        .attr("y2", d => d.target.y);
+
+      linkLabelGroup.attr("transform", d => {
+        const x = (d.source.x + d.target.x) / 2;
+        const y = (d.source.y + d.target.y) / 2;
+        return `translate(${x},${y})`;
+      });
+
+      node.attr("transform", d => `translate(${d.x},${d.y})`);
+    });
+  },
+
+  // ------------------------------------------
+  // Mode 2: Structural Linkage Pipeline Hierarchy
+  // ------------------------------------------
+  renderLinkageTree(nodes, edges) {
+    const container = document.getElementById("linkage-pipeline-content");
+    if (!container) return;
+
+    if (nodes.length === 0) {
+      container.innerHTML = `<div class="text-center py-16 text-xs text-slate-500">No nodes to render in linkage pipeline.</div>`;
+      return;
+    }
+
+    const docs = nodes.filter(n => n.entity_type === "document");
+    const sections = nodes.filter(n => n.entity_type === "section");
+    const chunks = nodes.filter(n => n.entity_type === "chunk");
+    const tables = nodes.filter(n => n.entity_type === "table");
+    const entities = nodes.filter(n => n.entity_type === "entity" || n.entity_type === "concept");
+
+    let html = `
+      <div class="space-y-6">
+        <!-- Pipeline Overview Grid Header -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
+          <div class="p-3 bg-indigo-950/40 border border-indigo-800/80 rounded-xl">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-400">Stage 1: Documents</span>
+            <div class="text-lg font-bold text-white mt-0.5">${docs.length}</div>
+            <div class="text-[11px] text-slate-400">Root Source Files</div>
+          </div>
+          <div class="p-3 bg-emerald-950/40 border border-emerald-800/80 rounded-xl">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-emerald-400">Stage 2: Sections</span>
+            <div class="text-lg font-bold text-white mt-0.5">${sections.length}</div>
+            <div class="text-[11px] text-slate-400">Slide / Heading Containers</div>
+          </div>
+          <div class="p-3 bg-sky-950/40 border border-sky-800/80 rounded-xl">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Stage 3: Chunks</span>
+            <div class="text-lg font-bold text-white mt-0.5">${chunks.length}</div>
+            <div class="text-[11px] text-slate-400">Parent-Child & OCR Chunks</div>
+          </div>
+          <div class="p-3 bg-purple-950/40 border border-purple-800/80 rounded-xl">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-purple-400">Stage 4: Entities & Tables</span>
+            <div class="text-lg font-bold text-white mt-0.5">${tables.length + entities.length}</div>
+            <div class="text-[11px] text-slate-400">Extracted Concepts & Tables</div>
+          </div>
+        </div>
+
+        <!-- Hierarchical Stage Columns with Directional Linkages -->
+        <div class="space-y-4">
+    `;
+
+    // If documents are present, show document groups
+    const targetDocs = docs.length > 0 ? docs : [{ node_id: "global", name: "Global Ingested Corpus", qualified_name: "Corpus" }];
+
+    targetDocs.forEach(d => {
+      // Find chunks associated with this doc
+      const docChunks = chunks.filter(c => {
+        if (c.document_id === d.node_id) return true;
+        if (c.node_id && c.node_id.includes(d.node_id)) return true;
+        const propDoc = c.properties?.document_id || c.properties?.doc_id;
+        return propDoc === d.node_id;
+      });
+
+      html += `
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+          <div class="flex items-center justify-between border-b border-slate-800/80 pb-2">
+            <div class="flex items-center space-x-2">
+              <span class="text-lg">📄</span>
+              <div>
+                <span class="font-bold text-white text-xs">${this.escapeHtml(d.name)}</span>
+                <span class="text-[10px] font-mono text-slate-400 ml-2">${d.node_id.slice(0, 16)}</span>
+              </div>
+            </div>
+            <button onclick="Studio.selectGraphNode('${d.node_id}')" class="px-2 py-1 text-[11px] rounded bg-indigo-950 hover:bg-indigo-900 text-indigo-300 border border-indigo-800 transition">
+              Inspect Root Node ➔
+            </button>
+          </div>
+
+          <!-- Flow Pipeline: Document ➔ Chunks ➔ Extracted Assets -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+            <!-- Left: Document Details Card -->
+            <div class="bg-slate-950 border border-slate-800/80 rounded-lg p-3 space-y-2">
+              <div class="text-[10px] uppercase font-bold text-indigo-400 tracking-wider">Ingested File Root</div>
+              <div class="text-xs text-slate-300 font-medium">${this.escapeHtml(d.name)}</div>
+              <div class="text-[11px] text-slate-400">Total sub-nodes linked: ${docChunks.length}</div>
+            </div>
+
+            <!-- Middle: Chunk Samples & Linkage Badge -->
+            <div class="bg-slate-950 border border-slate-800/80 rounded-lg p-3 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] uppercase font-bold text-sky-400 tracking-wider">Semantic Chunks</span>
+                <span class="text-[9px] px-1.5 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-800">CONTAINS_CHUNK</span>
+              </div>
+              <div class="space-y-1.5 max-h-36 overflow-y-auto">
+                ${(docChunks.length > 0 ? docChunks.slice(0, 5) : chunks.slice(0, 5)).map(c => `
+                  <div onclick="Studio.selectGraphNode('${c.node_id}')" class="p-1.5 rounded bg-slate-900 border border-slate-800 hover:border-sky-500 cursor-pointer transition text-[11px] flex items-center justify-between">
+                    <span class="text-slate-300 truncate max-w-[140px]">${this.escapeHtml(c.name)}</span>
+                    <span class="text-sky-400 font-mono text-[9px]">→</span>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+
+            <!-- Right: Tables & Entities Samples -->
+            <div class="bg-slate-950 border border-slate-800/80 rounded-lg p-3 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] uppercase font-bold text-purple-400 tracking-wider">Assets & Concepts</span>
+                <span class="text-[9px] px-1.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800">EXTRACTS_TABLE</span>
+              </div>
+              <div class="space-y-1.5 max-h-36 overflow-y-auto">
+                ${(tables.concat(entities).slice(0, 5)).map(t => `
+                  <div onclick="Studio.selectGraphNode('${t.node_id}')" class="p-1.5 rounded bg-slate-900 border border-slate-800 hover:border-purple-500 cursor-pointer transition text-[11px] flex items-center justify-between">
+                    <span class="text-slate-300 truncate max-w-[140px]">${this.escapeHtml(t.name)}</span>
+                    <span class="text-purple-400 font-mono text-[9px]">${t.entity_type}</span>
+                  </div>
+                `).join("")}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    });
+
+    html += `
+        </div>
+      </div>
+    `;
+
+    container.innerHTML = html;
+  },
+
+  // ------------------------------------------
+  // Mode 3: Topological Node Grid View
+  // ------------------------------------------
   renderGraphNodes(nodes) {
     const container = document.getElementById("graph-nodes-container");
     if (!container) return;
@@ -1040,7 +1593,8 @@ const Studio = {
         ${nodes.map(n => {
           const isSelected = n.node_id === this.state.selectedNodeId;
           const typeColor = n.entity_type === "document" ? "border-indigo-600 bg-indigo-950/40 text-indigo-300" :
-                           n.entity_type === "chunk" ? "border-emerald-600 bg-emerald-950/40 text-emerald-300" :
+                           n.entity_type === "section" ? "border-emerald-600 bg-emerald-950/40 text-emerald-300" :
+                           n.entity_type === "chunk" ? "border-sky-600 bg-sky-950/40 text-sky-300" :
                            n.entity_type === "table" ? "border-amber-600 bg-amber-950/40 text-amber-300" :
                            "border-purple-600 bg-purple-950/40 text-purple-300";
 
@@ -1059,21 +1613,64 @@ const Studio = {
     `;
   },
 
+  // ------------------------------------------
+  // Canvas Zoom & Physics Controls
+  // ------------------------------------------
+  zoomGraph(factor) {
+    if (this.state.d3Zoom) {
+      d3.select("#neo4j-svg").transition().duration(250).call(this.state.d3Zoom.scaleBy, factor);
+    }
+  },
+
+  resetGraphZoom() {
+    if (this.state.d3Zoom) {
+      d3.select("#neo4j-svg").transition().duration(350).call(this.state.d3Zoom.transform, d3.zoomIdentity);
+    }
+  },
+
+  toggleGraphPhysics() {
+    const btn = document.getElementById("btn-toggle-physics");
+    if (!this.state.d3Simulation) return;
+
+    if (this.state.physicsFrozen) {
+      this.state.physicsFrozen = false;
+      this.state.d3Simulation.alphaTarget(0.3).restart();
+      if (btn) btn.innerText = "⏸ Freeze";
+    } else {
+      this.state.physicsFrozen = true;
+      this.state.d3Simulation.stop();
+      if (btn) btn.innerText = "▶ Resume";
+    }
+  },
+
+  // ------------------------------------------
+  // Node Details & Cypher Inspector
+  // ------------------------------------------
   async selectGraphNode(nodeId) {
     this.state.selectedNodeId = nodeId;
-    this.renderGraphNodes(this.state.allGraphNodes);
+
+    // Highlight node ring in Neo4j view
+    if (typeof d3 !== "undefined") {
+      d3.selectAll(".graph-node circle")
+        .attr("stroke", d => d.id === nodeId ? "#ffffff" : "#0f172a")
+        .attr("stroke-width", d => d.id === nodeId ? 3.5 : 2)
+        .attr("filter", d => d.id === nodeId ? "url(#glow-effect)" : null);
+    }
 
     const badge = document.getElementById("selected-node-badge");
     const panel = document.getElementById("node-inspector-content");
     if (badge) badge.innerText = "LOADING...";
-    if (panel) panel.innerHTML = `<div class="text-xs text-slate-500">Loading node details...</div>`;
+    if (panel) panel.innerHTML = `<div class="text-xs text-slate-500">Loading node details & linkages...</div>`;
 
     try {
       const data = await this.api(`/api/graph/nodes/${nodeId}`);
       if (badge) {
-        badge.innerText = data.entity_type.toUpperCase();
+        badge.innerText = (data.entity_type || "NODE").toUpperCase();
         badge.className = "text-[10px] px-2 py-0.5 rounded font-bold bg-indigo-950 text-indigo-300 border border-indigo-800";
       }
+
+      // Generate Cypher Query
+      const cypherQuery = `MATCH (n:Entity {node_id: "${data.node_id}"})\nOPTIONAL MATCH (n)-[r]->(m)\nRETURN n, r, m LIMIT 25;`;
 
       if (panel) {
         panel.innerHTML = `
@@ -1083,43 +1680,58 @@ const Studio = {
               <div class="text-[11px] text-slate-400 font-mono mt-0.5">${this.escapeHtml(data.qualified_name)}</div>
             </div>
 
+            <!-- Neo4j Cypher Representation -->
+            <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-400">Neo4j Cypher Query</span>
+                <button onclick="Studio.copyToClipboard(\`${cypherQuery.replace(/`/g, '\\`')}\`, this)" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                  📋 Copy Cypher
+                </button>
+              </div>
+              <pre class="text-[10px] font-mono text-emerald-400 bg-slate-900 p-2 rounded overflow-x-auto leading-relaxed">${this.escapeHtml(cypherQuery)}</pre>
+            </div>
+
+            <!-- Node Identity Card -->
             <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-1.5 text-xs">
               <div><span class="text-slate-500">Node ID:</span> <code class="font-mono text-slate-300 text-[11px]">${data.node_id}</code></div>
               <div><span class="text-slate-500">Entity Type:</span> <strong class="text-slate-200">${data.entity_type}</strong></div>
               <div><span class="text-slate-500">Source:</span> <span class="text-slate-300">${data.document_id || "N/A"}</span></div>
             </div>
 
-            <div>
-              <div class="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Properties & Attributes</div>
-              <pre class="bg-slate-950 border border-slate-800 p-2.5 rounded-lg text-[11px] font-mono text-slate-300 overflow-x-auto max-h-40">${JSON.stringify(data.properties, null, 2)}</pre>
-            </div>
-
+            <!-- Outgoing Relations (Clickable to jump) -->
             <div>
               <div class="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Outgoing Relations (${data.outgoing_edges.length})</div>
               ${data.outgoing_edges.length === 0 ? '<div class="text-slate-500 text-xs">No outgoing relations.</div>' : `
                 <div class="space-y-1 max-h-36 overflow-y-auto">
                   ${data.outgoing_edges.map(e => `
-                    <div class="bg-slate-950 border border-slate-800/80 px-2.5 py-1.5 rounded text-xs flex items-center justify-between">
+                    <div onclick="Studio.selectGraphNode('${e.target_id}')" class="bg-slate-950 border border-slate-800/80 hover:border-indigo-500 px-2.5 py-1.5 rounded text-xs flex items-center justify-between cursor-pointer transition" title="Click to jump to target node">
                       <span class="font-bold text-indigo-400 text-[11px]">${e.relationship_type}</span>
-                      <span class="font-mono text-slate-400 text-[10px]" title="${e.target_id}">→ ${e.target_id.slice(0, 12)}...</span>
+                      <span class="font-mono text-slate-400 text-[10px]">→ ${e.target_id.slice(0, 16)}...</span>
                     </div>
                   `).join("")}
                 </div>
               `}
             </div>
 
+            <!-- Incoming Relations (Clickable to jump) -->
             <div>
               <div class="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Incoming Relations (${data.incoming_edges.length})</div>
               ${data.incoming_edges.length === 0 ? '<div class="text-slate-500 text-xs">No incoming relations.</div>' : `
                 <div class="space-y-1 max-h-36 overflow-y-auto">
                   ${data.incoming_edges.map(e => `
-                    <div class="bg-slate-950 border border-slate-800/80 px-2.5 py-1.5 rounded text-xs flex items-center justify-between">
-                      <span class="font-mono text-slate-400 text-[10px]" title="${e.source_id}">${e.source_id.slice(0, 12)}... →</span>
+                    <div onclick="Studio.selectGraphNode('${e.source_id}')" class="bg-slate-950 border border-slate-800/80 hover:border-emerald-500 px-2.5 py-1.5 rounded text-xs flex items-center justify-between cursor-pointer transition" title="Click to jump to source node">
+                      <span class="font-mono text-slate-400 text-[10px]">${e.source_id.slice(0, 16)}... →</span>
                       <span class="font-bold text-emerald-400 text-[11px]">${e.relationship_type}</span>
                     </div>
                   `).join("")}
                 </div>
               `}
+            </div>
+
+            <!-- Properties & Attributes -->
+            <div>
+              <div class="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Properties & Attributes</div>
+              <pre class="bg-slate-950 border border-slate-800 p-2.5 rounded-lg text-[11px] font-mono text-slate-300 overflow-x-auto max-h-40">${JSON.stringify(data.properties, null, 2)}</pre>
             </div>
           </div>
         `;
@@ -1127,30 +1739,6 @@ const Studio = {
     } catch (e) {
       if (panel) panel.innerHTML = `<div class="text-rose-400 text-xs">Failed to load node: ${e.message}</div>`;
     }
-  },
-
-  filterGraph() {
-    const query = (document.getElementById("graph-search")?.value || "").toLowerCase().trim();
-    const type = (document.getElementById("graph-type-filter")?.value || "").toLowerCase().trim();
-
-    let filtered = this.state.allGraphNodes;
-    if (type) {
-      filtered = filtered.filter(n => n.entity_type.toLowerCase() === type);
-    }
-    if (query) {
-      filtered = filtered.filter(n => n.name.toLowerCase().includes(query) || n.node_id.toLowerCase().includes(query));
-    }
-    this.renderGraphNodes(filtered);
-  },
-
-  resetGraphFilters() {
-    const s = document.getElementById("graph-search");
-    const t = document.getElementById("graph-type-filter");
-    const d = document.getElementById("graph-doc-filter");
-    if (s) s.value = "";
-    if (t) t.value = "";
-    if (d) d.value = "";
-    this.filterGraphByDocument("");
   },
 
   // ==========================================
@@ -1418,20 +2006,20 @@ const Studio = {
           <div class="pt-2 border-t border-slate-800">
             <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Quick Test Queries:</div>
             <div class="flex flex-wrap gap-1.5">
-              <button onclick="Studio.sendQuickPrompt('Explain the dealer onboarding process.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                💬 Dealer onboarding process
+              <button onclick="Studio.sendQuickPrompt('Explain Java thread lifecycle and synchronization mechanisms.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                🧵 Thread lifecycle & sync
               </button>
-              <button onclick="Studio.sendQuickPrompt('What API changes are required?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                ⚙️ API changes required
+              <button onclick="Studio.sendQuickPrompt('What are the asymptotic time complexities of quicksort and mergesort?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                ⚡ Quicksort vs Mergesort
               </button>
-              <button onclick="Studio.sendQuickPrompt('Compare the old and new onboarding journeys.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                🔄 Old vs new journeys
+              <button onclick="Studio.sendQuickPrompt('How does garbage collection work in the JVM and what are generational heaps?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                🗑️ JVM Garbage collection
               </button>
-              <button onclick="Studio.sendQuickPrompt('Which document contains PAN verification changes?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                📋 PAN verification changes
+              <button onclick="Studio.sendQuickPrompt('Explain binary search trees and balanced red-black tree invariants.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                🌳 Red-black tree invariants
               </button>
-              <button onclick="Studio.sendQuickPrompt('Daily settlement cutoff occurs at 18:00 IST.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                ⏱️ Settlement cutoff
+              <button onclick="Studio.sendQuickPrompt('What are the differences between interfaces and abstract classes in Java?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                ☕ Interfaces vs Abstract classes
               </button>
             </div>
           </div>

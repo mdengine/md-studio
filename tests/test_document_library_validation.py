@@ -29,11 +29,35 @@ from services.document_service import document_service
 import seed_onboarding
 
 
+TEST_TENANT = "tenant-test-validation"
+
+
 @pytest.fixture(scope="module")
 def seeded_suite():
-    """Ensures a clean 14-document state in tenant-enterprise before testing."""
-    seed_onboarding.seed_tenant("tenant-enterprise")
-    return True
+    """Ensures a clean 14-document state in isolated test tenant before testing."""
+    from auth import create_tenant, DYNAMIC_TENANTS_CACHE, USER_DIRECTORY, STORAGE_DIR, get_all_tenants
+    try:
+        create_tenant(TEST_TENANT, name="Validation Test Tenant", role="admin")
+    except ValueError:
+        pass
+    seed_onboarding.seed_tenant(TEST_TENANT)
+    yield True
+    # Cleanup after test suite
+    import shutil
+    import json
+    from config import STORAGE_DIR, ARTIFACTS_DIR
+    shutil.rmtree(STORAGE_DIR / TEST_TENANT, ignore_errors=True)
+    shutil.rmtree(ARTIFACTS_DIR / TEST_TENANT, ignore_errors=True)
+    DYNAMIC_TENANTS_CACHE[:] = [t for t in DYNAMIC_TENANTS_CACHE if t.get("tenant_id") != TEST_TENANT]
+    tenants_file = STORAGE_DIR / "tenants.json"
+    if tenants_file.exists():
+        try:
+            tdata = [t for t in json.loads(tenants_file.read_text(encoding="utf-8")) if t.get("tenant_id") != TEST_TENANT]
+            tenants_file.write_text(json.dumps(tdata, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+    if "usr_admin_01" in USER_DIRECTORY:
+        USER_DIRECTORY["usr_admin_01"]["allowed_tenants"] = [t for t in USER_DIRECTORY["usr_admin_01"]["allowed_tenants"] if t != TEST_TENANT]
 
 
 @pytest.fixture
@@ -43,10 +67,10 @@ def client(seeded_suite):
 
 @pytest.fixture
 def auth_headers():
-    token = token_manager.create_token(user_id="usr_admin_01", tenant_id="tenant-enterprise", role="admin")
+    token = token_manager.create_token(user_id="usr_admin_01", tenant_id=TEST_TENANT, role="admin")
     return {
         "Authorization": f"Bearer {token}",
-        "X-Tenant-ID": "tenant-enterprise",
+        "X-Tenant-ID": TEST_TENANT,
     }
 
 
@@ -100,10 +124,7 @@ def test_01_verify_14_existing_documents(client: TestClient, auth_headers: dict[
 
 def test_02_upload_new_pptx_document(client: TestClient, auth_headers: dict[str, str]):
     """Validation Item 2: Upload one new PPTX document (15_Dealer_Settlement_and_Payouts.pptx)."""
-    upload_file_path = UPLOAD_DIR / "15_Dealer_Settlement_and_Payouts.pptx"
-    assert upload_file_path.exists(), f"Candidate file not found at {upload_file_path}"
-
-    pptx_bytes = upload_file_path.read_bytes()
+    pptx_bytes = seed_onboarding.build_pptx_bytes(seed_onboarding.UPLOAD_CANDIDATE_15[1])
     files = {"file": ("15_Dealer_Settlement_and_Payouts.pptx", pptx_bytes, "application/vnd.openxmlformats-officedocument.presentationml.presentation")}
 
     # We omit Content-Type header from auth_headers so requests/testclient generates multipart boundary

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 import hashlib
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -24,10 +25,12 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import xml.etree.ElementTree as ET
 import zipfile
 
-# Ensure md-generator core is in Python path
-CORE_SRC = Path(r"c:\Task\Project\md-generator\src").resolve()
-if str(CORE_SRC) not in sys.path:
+# Ensure md-generator core is in Python path (portable across Windows/Linux/Docker)
+CORE_SRC = (Path(__file__).resolve().parents[2] / "md-generator" / "src").resolve()
+if CORE_SRC.exists() and str(CORE_SRC) not in sys.path:
     sys.path.insert(0, str(CORE_SRC))
+
+logger = logging.getLogger("md-studio.documents")
 
 from md_generator.semantic.model.schema import CanonicalMetadata, SemanticChunk, SemanticDocument, SourceLocation
 from md_generator.semantic.chunkers.document import ContextualDocumentChunker, DocumentChunkerConfig
@@ -36,6 +39,7 @@ from md_generator.table import MarkdownTableParser, TableData
 from md_generator.graph.extractor import extract
 from md_generator.graph.reconciler import GraphReconciler
 from md_generator.graph.stores.in_memory import InMemoryGraphStore
+from md_generator.vector.exceptions import VectorDimensionMismatchError
 from md_generator.vector.stores.in_memory import InMemoryVectorStore
 from md_generator.vector.providers.mock import MockEmbeddingProvider
 from md_generator.vector.registry import EmbeddingModelRegistry
@@ -176,6 +180,12 @@ class DocumentService:
         except Exception:
             self.embedding_provider = MockEmbeddingProvider(dimension=384)
 
+        self.embedding_dim: int = int(getattr(self.embedding_provider, "dimension", 384) or 384)
+        self.embedding_model_id: str = str(
+            getattr(self.embedding_provider, "model_name", None) or STUDIO_EMBEDDING_MODEL
+        )
+        self._recovery_warnings: List[str] = []
+
         self._lock = threading.RLock()
         self._load_persistent_state()
 
@@ -186,9 +196,45 @@ class DocumentService:
             self._tables[tenant_id] = {}
 
             vstore = InMemoryVectorStore()
-            vstore.initialize_collection(CollectionConfig(collection_name=f"col_{tenant_id}", dimension=384))
+            vstore.initialize_collection(CollectionConfig(collection_name=f"col_{tenant_id}", dimension=self.embedding_dim))
             self.vector_stores[tenant_id] = vstore
             self.bm25_indices[tenant_id] = BM25Index()
+
+    @staticmethod
+    def _is_legacy_untyped_model(model_name: Optional[str]) -> bool:
+        val = (model_name or "").strip().lower()
+        return val in ("", "mock", "persisted")
+
+    def _validate_persisted_vectors(self, raw_vecs: Any, source_path: Path) -> None:
+        """Validates persisted vectors schema, dimension, and model ID compatibility."""
+        if not isinstance(raw_vecs, list) or len(raw_vecs) == 0:
+            raise ValueError(f"Persisted vectors file '{source_path}' is empty or invalid schema.")
+
+        for idx, r in enumerate(raw_vecs):
+            if not isinstance(r, dict):
+                raise ValueError(f"Persisted vector entry {idx} in '{source_path}' is not an object.")
+            vec = r.get("vector")
+            if not isinstance(vec, list) or not vec:
+                raise ValueError(f"Persisted vector entry {idx} in '{source_path}' lacks numeric vector array.")
+
+            declared_dim = r.get("dimension")
+            if declared_dim is not None and int(declared_dim) != self.embedding_dim:
+                raise VectorDimensionMismatchError(
+                    f"Vector dimension mismatch in '{source_path}': declared={declared_dim}, active={self.embedding_dim}."
+                )
+            if len(vec) != self.embedding_dim:
+                raise VectorDimensionMismatchError(
+                    f"Vector length mismatch in '{source_path}': len={len(vec)}, active={self.embedding_dim}."
+                )
+
+            stored_model = str(r.get("model_name") or "").strip()
+            if (
+                not self._is_legacy_untyped_model(stored_model)
+                and stored_model.lower() != self.embedding_model_id.lower()
+            ):
+                raise ValueError(
+                    f"Embedding model ID mismatch in '{source_path}': persisted='{stored_model}', active='{self.embedding_model_id}'."
+                )
 
     def _load_persistent_state(self) -> None:
         """Restores documents, vector indices, and knowledge graph across application restarts."""
@@ -241,6 +287,7 @@ class DocumentService:
                                     if art_vec_file.exists():
                                         try:
                                             raw_vecs = json.loads(art_vec_file.read_text(encoding="utf-8"))
+                                            self._validate_persisted_vectors(raw_vecs, art_vec_file)
                                             for idx, r in enumerate(raw_vecs):
                                                 c_id = r.get("chunk_id", f"chk_{doc_id[:8]}_{idx}")
                                                 c_text = r.get("sanitized_content", "")
@@ -251,7 +298,7 @@ class DocumentService:
                                                         chunk_id=c_id,
                                                         document_id=doc_id,
                                                         vector=r.get("vector", []),
-                                                        dimension=r.get("dimension", 384),
+                                                        dimension=int(r.get("dimension", self.embedding_dim)),
                                                         provider_name=r.get("provider_name", "persisted"),
                                                         model_name=r.get("model_name", "persisted"),
                                                         model_version="1.0",
@@ -261,7 +308,13 @@ class DocumentService:
                                                         payload=r.get("payload", {"document_id": doc_id}),
                                                     )
                                                 )
-                                        except Exception:
+                                        except Exception as vec_err:
+                                            warn_msg = (
+                                                f"Rejected incompatible/corrupt vectors at '{art_vec_file}' ({vec_err}); "
+                                                f"re-computing with active model '{self.embedding_model_id}' ({self.embedding_dim}d)."
+                                            )
+                                            logger.warning(warn_msg)
+                                            self._recovery_warnings.append(warn_msg)
                                             records = []
 
                                     if not records:
@@ -274,9 +327,9 @@ class DocumentService:
                                                     chunk_id=c.chunk_id,
                                                     document_id=doc_id,
                                                     vector=vec,
-                                                    dimension=384,
-                                                    provider_name="mock",
-                                                    model_name="mock",
+                                                    dimension=self.embedding_dim,
+                                                    provider_name=str(getattr(self.embedding_provider, "provider_name", "mock")),
+                                                    model_name=self.embedding_model_id,
                                                     model_version="1.0",
                                                     sanitized_content=c.sanitized_content,
                                                     semantic_key=f"k_{idx}",
@@ -625,9 +678,9 @@ class DocumentService:
                         chunk_id=c.chunk_id,
                         document_id=doc_id,
                         vector=vec,
-                        dimension=384,
-                        provider_name="mock",
-                        model_name="mock",
+                        dimension=self.embedding_dim,
+                        provider_name=str(getattr(self.embedding_provider, "provider_name", "mock")),
+                        model_name=self.embedding_model_id,
                         model_version="1.0",
                         sanitized_content=c.sanitized_content,
                         semantic_key=f"k_{idx}",

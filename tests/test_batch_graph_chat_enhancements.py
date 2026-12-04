@@ -19,10 +19,33 @@ from auth import token_manager
 import seed_onboarding
 
 
+TEST_TENANT = "tenant-test-batch"
+
+
 @pytest.fixture(scope="module")
 def seeded_suite():
-    seed_onboarding.seed_tenant("tenant-enterprise")
-    return True
+    from auth import create_tenant, DYNAMIC_TENANTS_CACHE, USER_DIRECTORY, STORAGE_DIR, get_all_tenants
+    try:
+        create_tenant(TEST_TENANT, name="Batch Test Tenant", role="admin")
+    except ValueError:
+        pass
+    seed_onboarding.seed_tenant(TEST_TENANT)
+    yield True
+    import shutil
+    import json
+    from config import STORAGE_DIR, ARTIFACTS_DIR
+    shutil.rmtree(STORAGE_DIR / TEST_TENANT, ignore_errors=True)
+    shutil.rmtree(ARTIFACTS_DIR / TEST_TENANT, ignore_errors=True)
+    DYNAMIC_TENANTS_CACHE[:] = [t for t in DYNAMIC_TENANTS_CACHE if t.get("tenant_id") != TEST_TENANT]
+    tenants_file = STORAGE_DIR / "tenants.json"
+    if tenants_file.exists():
+        try:
+            tdata = [t for t in json.loads(tenants_file.read_text(encoding="utf-8")) if t.get("tenant_id") != TEST_TENANT]
+            tenants_file.write_text(json.dumps(tdata, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+    if "usr_admin_01" in USER_DIRECTORY:
+        USER_DIRECTORY["usr_admin_01"]["allowed_tenants"] = [t for t in USER_DIRECTORY["usr_admin_01"]["allowed_tenants"] if t != TEST_TENANT]
 
 
 @pytest.fixture
@@ -32,10 +55,10 @@ def client(seeded_suite):
 
 @pytest.fixture
 def auth_headers():
-    token = token_manager.create_token(user_id="usr_admin_01", tenant_id="tenant-enterprise", role="admin")
+    token = token_manager.create_token(user_id="usr_admin_01", tenant_id=TEST_TENANT, role="admin")
     return {
         "Authorization": f"Bearer {token}",
-        "X-Tenant-ID": "tenant-enterprise",
+        "X-Tenant-ID": TEST_TENANT,
     }
 
 

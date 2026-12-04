@@ -33,7 +33,7 @@ def parse_args() -> argparse.Namespace:
         "query",
         nargs="?",
         default="",
-        help="Search query string (e.g. 'dealer onboarding stages', 'cutoff occurs at 18:00 IST').",
+        help="Search query string (e.g. 'Java thread synchronization', 'red-black tree invariants').",
     )
     parser.add_argument(
         "--mode",

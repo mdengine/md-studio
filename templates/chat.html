@@ -231,20 +231,20 @@
               <div class="pt-2 border-t border-slate-800">
                 <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Quick Test Queries:</div>
                 <div class="flex flex-wrap gap-1.5">
-                  <button onclick="Studio.sendQuickPrompt('Explain the dealer onboarding process.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                    💬 Dealer onboarding process
+                  <button onclick="Studio.sendQuickPrompt('Explain Java thread lifecycle and synchronization mechanisms.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                    🧵 Thread lifecycle & sync
                   </button>
-                  <button onclick="Studio.sendQuickPrompt('What API changes are required?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                    ⚙️ API changes required
+                  <button onclick="Studio.sendQuickPrompt('What are the asymptotic time complexities of quicksort and mergesort?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                    ⚡ Quicksort vs Mergesort
                   </button>
-                  <button onclick="Studio.sendQuickPrompt('Compare the old and new onboarding journeys.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                    🔄 Old vs new journeys
+                  <button onclick="Studio.sendQuickPrompt('How does garbage collection work in the JVM and what are generational heaps?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                    🗑️ JVM Garbage collection
                   </button>
-                  <button onclick="Studio.sendQuickPrompt('Which document contains PAN verification changes?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                    📋 PAN verification changes
+                  <button onclick="Studio.sendQuickPrompt('Explain binary search trees and balanced red-black tree invariants.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                    🌳 Red-black tree invariants
                   </button>
-                  <button onclick="Studio.sendQuickPrompt('Daily settlement cutoff occurs at 18:00 IST.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                    ⏱️ Settlement cutoff
+                  <button onclick="Studio.sendQuickPrompt('What are the differences between interfaces and abstract classes in Java?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
+                    ☕ Interfaces vs Abstract classes
                   </button>
                 </div>
               </div>
@@ -256,7 +256,7 @@
         <!-- Chat Input Bar Row -->
         <div class="bg-slate-900 border-t border-slate-800 p-4 shrink-0">
           <div class="max-w-4xl mx-auto flex items-center space-x-3">
-            <input type="text" id="chat-user-input" placeholder="Ask a question against your ingested presentations or documents (e.g. Explain the dealer onboarding process)..." onkeydown="if(event.key==='Enter')Studio.sendChatTurn()" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+            <input type="text" id="chat-user-input" placeholder="Ask a question against your ingested presentations or documents (e.g. Explain Java thread lifecycle or red-black tree invariants)..." onkeydown="if(event.key==='Enter')Studio.sendChatTurn()" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
             <button onclick="Studio.sendChatTurn()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-5 py-3 rounded-xl shadow-sm transition shrink-0 flex items-center space-x-1.5">
               <span>Send Turn</span>
               <span>→</span>

@@ -3,9 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Enterprise MD Studio — Knowledge Graph Explorer</title>
+  <title>Enterprise MD Studio — Knowledge Graph Explorer & Linkage Visualizer</title>
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- D3.js CDN for Force-Directed Interactive Graph Visualization -->
+  <script src="https://d3js.org/d3.v7.min.js"></script>
   <script>
     tailwind.config = {
       darkMode: 'class',
@@ -107,10 +109,10 @@
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800/80 pb-6">
         <div>
           <h1 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-            <span>Knowledge Graph Explorer & Node Inspector</span>
+            <span>Knowledge Graph Explorer & Linkage Visualizer</span>
           </h1>
           <p class="text-sm text-slate-400 mt-1" id="graph-summary-text">
-            Exploring tenant graph topology, entity hierarchies, cross-document relations, and provenance.
+            Exploring tenant graph topology, document-to-chunk linkages, entity hierarchies, cross-document relations, and provenance.
           </p>
         </div>
 
@@ -123,54 +125,163 @@
             </select>
           </div>
 
-          <input type="text" id="graph-search" placeholder="Filter entity or node name..." class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 w-44">
+          <input type="text" id="graph-search" placeholder="Filter entity, chunk, concept..." onkeydown="if(event.key==='Enter')Studio.filterGraph()" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500 w-44">
+          
           <select id="graph-type-filter" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500">
-            <option value="">All Types</option>
+            <option value="">All Entity Types</option>
             <option value="document">Document</option>
             <option value="chunk">Chunk</option>
             <option value="section">Section</option>
             <option value="table">Table</option>
             <option value="entity">Entity / Concept</option>
           </select>
+
+          <select id="graph-rel-filter" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+            <option value="">All Linkages</option>
+            <option value="CONTAINS_CHUNK">CONTAINS_CHUNK</option>
+            <option value="SEMANTIC_CHILD">SEMANTIC_CHILD</option>
+            <option value="EXTRACTS_TABLE">EXTRACTS_TABLE</option>
+            <option value="REFERENCES">REFERENCES</option>
+          </select>
+
           <button onclick="Studio.filterGraph()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium px-3.5 py-1.5 rounded-lg transition">Filter</button>
           <button onclick="Studio.resetGraphFilters()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium px-3 py-1.5 rounded-lg transition">Reset</button>
         </div>
       </div>
 
-      <!-- Graph Canvas and Node Details Split Grid -->
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        <!-- Left: Topological Nodes Canvas / Cards (2 Columns) -->
-        <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-sm flex flex-col min-h-[550px]">
-          <div class="flex items-center justify-between mb-4">
-            <h3 class="text-sm font-semibold text-white tracking-wide uppercase flex items-center gap-2">
-              <span>Topological Entities & Nodes</span>
-              <span id="nodes-count-badge" class="text-xs bg-indigo-950 text-indigo-400 border border-indigo-800 px-2 py-0.5 rounded-full font-medium">0 loaded</span>
-            </h3>
-            <span class="text-xs text-slate-400">Click any node to inspect detailed attributes and relationships</span>
+      <!-- View Mode Switcher and Interactive Canvas Legend Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900/90 border border-slate-800 rounded-xl px-5 py-3">
+        <div class="flex items-center space-x-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-400 mr-2">Visualization Mode:</span>
+          <div class="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1">
+            <button id="btn-view-neo4j" onclick="Studio.setGraphViewMode('neo4j')" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-indigo-600 text-white shadow transition">
+              <span>🕸️</span>
+              <span>Neo4j Force Network</span>
+            </button>
+            <button id="btn-view-linkage" onclick="Studio.setGraphViewMode('linkage')" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition">
+              <span>🌳</span>
+              <span>Linkage Pipeline Tree</span>
+            </button>
+            <button id="btn-view-grid" onclick="Studio.setGraphViewMode('grid')" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition">
+              <span>📋</span>
+              <span>Node Card Grid</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Color Legend & Canvas Zoom Controls -->
+        <div class="flex items-center space-x-4 text-xs">
+          <div class="flex items-center space-x-3">
+            <span class="flex items-center space-x-1.5 text-slate-300">
+              <span class="w-2.5 h-2.5 rounded-full bg-indigo-500 ring-2 ring-indigo-500/30"></span>
+              <span class="text-[11px]">Document</span>
+            </span>
+            <span class="flex items-center space-x-1.5 text-slate-300">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-emerald-500/30"></span>
+              <span class="text-[11px]">Section</span>
+            </span>
+            <span class="flex items-center space-x-1.5 text-slate-300">
+              <span class="w-2.5 h-2.5 rounded-full bg-sky-500 ring-2 ring-sky-500/30"></span>
+              <span class="text-[11px]">Chunk</span>
+            </span>
+            <span class="flex items-center space-x-1.5 text-slate-300">
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-amber-500/30"></span>
+              <span class="text-[11px]">Table</span>
+            </span>
+            <span class="flex items-center space-x-1.5 text-slate-300">
+              <span class="w-2.5 h-2.5 rounded-full bg-purple-500 ring-2 ring-purple-500/30"></span>
+              <span class="text-[11px]">Concept / Entity</span>
+            </span>
           </div>
 
-          <div id="graph-nodes-container" class="flex-1 bg-slate-950/60 border border-slate-800 rounded-xl p-4 overflow-y-auto">
+          <div class="h-4 w-px bg-slate-800"></div>
+
+          <!-- Canvas Zoom Actions -->
+          <div class="flex items-center space-x-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
+            <button onclick="Studio.zoomGraph(1.2)" class="px-2 py-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition text-xs" title="Zoom In">+</button>
+            <button onclick="Studio.zoomGraph(0.8)" class="px-2 py-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition text-xs" title="Zoom Out">−</button>
+            <button onclick="Studio.resetGraphZoom()" class="px-2 py-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition text-[11px]" title="Reset Viewport">Reset</button>
+            <button id="btn-toggle-physics" onclick="Studio.toggleGraphPhysics()" class="px-2 py-1 text-slate-400 hover:text-indigo-400 rounded hover:bg-slate-800 transition text-[11px]" title="Pause/Resume Simulation">⏸ Freeze</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Graph Visualizer and Node Details Split Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        <!-- Left: Interactive Canvas & Visualizers (2 Columns) -->
+        <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-sm flex flex-col min-h-[620px] relative">
+          
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-semibold text-white tracking-wide uppercase flex items-center gap-2">
+              <span id="canvas-view-title">🕸️ Interactive Neo4j Topology Network</span>
+              <span id="nodes-count-badge" class="text-xs bg-indigo-950 text-indigo-400 border border-indigo-800 px-2 py-0.5 rounded-full font-medium">0 loaded</span>
+            </h3>
+            <span class="text-xs text-slate-400" id="canvas-view-hint">Drag nodes • Scroll to zoom • Click node to inspect linkages</span>
+          </div>
+
+          <!-- Mode 1: Neo4j Force-Directed Canvas (SVG) -->
+          <div id="graph-neo4j-container" class="flex-1 bg-slate-950/80 border border-slate-800 rounded-xl overflow-hidden relative min-h-[540px]">
+            <svg id="neo4j-svg" class="w-full h-full min-h-[540px] cursor-grab active:cursor-grabbing select-none block">
+              <defs>
+                <marker id="arrow-default" viewBox="0 -5 10 10" refX="28" refY="0" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M0,-5L10,0L0,5" fill="#64748b" />
+                </marker>
+                <marker id="arrow-highlight" viewBox="0 -5 10 10" refX="28" refY="0" markerWidth="7" markerHeight="7" orient="auto">
+                  <path d="M0,-5L10,0L0,5" fill="#818cf8" />
+                </marker>
+                <filter id="glow-effect" x="-20%" y="-20%" width="140%" height="140%">
+                  <feGaussianBlur stdDeviation="3" result="blur" />
+                  <feComposite in="SourceGraphic" in2="blur" operator="over" />
+                </filter>
+              </defs>
+              <g id="neo4j-viewport">
+                <g id="neo4j-links-layer"></g>
+                <g id="neo4j-link-labels-layer"></g>
+                <g id="neo4j-nodes-layer"></g>
+              </g>
+            </svg>
+
+            <!-- Canvas Floating HUD Overlay -->
+            <div class="absolute bottom-3 left-3 bg-slate-900/90 border border-slate-800 rounded-lg px-3 py-1.5 text-[11px] text-slate-400 backdrop-blur-sm pointer-events-none flex items-center space-x-3">
+              <span id="hud-stats">Nodes: 0 | Relations: 0</span>
+              <span class="text-slate-600">|</span>
+              <span class="text-emerald-400">● Force Physics Active</span>
+            </div>
+          </div>
+
+          <!-- Mode 2: Structural Linkage Pipeline Hierarchy View (Hidden by default) -->
+          <div id="graph-linkage-container" class="hidden flex-1 bg-slate-950/80 border border-slate-800 rounded-xl p-5 overflow-y-auto space-y-6 min-h-[540px]">
+            <div id="linkage-pipeline-content" class="space-y-6">
+              <!-- Rendered dynamically by Studio.renderLinkageTree() -->
+            </div>
+          </div>
+
+          <!-- Mode 3: Topological Node Grid View (Hidden by default) -->
+          <div id="graph-nodes-container" class="hidden flex-1 bg-slate-950/80 border border-slate-800 rounded-xl p-4 overflow-y-auto min-h-[540px]">
             <div class="flex items-center justify-center h-full text-xs text-slate-500">
               Loading topological nodes for active tenant...
             </div>
           </div>
+
         </div>
 
         <!-- Right: Node Details Inspector Drawer (1 Column) -->
-        <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-sm flex flex-col min-h-[550px]" id="node-inspector-panel">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-sm flex flex-col min-h-[620px]" id="node-inspector-panel">
           <div class="border-b border-slate-800 pb-3 mb-4">
             <h3 class="text-sm font-semibold text-white tracking-wide uppercase flex items-center justify-between">
-              <span>Node Details & Provenance</span>
+              <span>Node & Linkage Inspector</span>
               <span id="selected-node-badge" class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded">NO NODE SELECTED</span>
             </h3>
           </div>
 
           <div id="node-inspector-content" class="flex-1 space-y-4 text-xs text-slate-400 overflow-y-auto">
-            <div class="flex flex-col items-center justify-center h-full py-16 text-center space-y-2">
-              <span class="text-2xl">🕸️</span>
-              <p class="text-slate-400 font-medium">Select a node to inspect</p>
-              <p class="text-[11px] text-slate-500 max-w-xs">Displays full entity properties, document source provenance, incoming edges, and outgoing structural relations.</p>
+            <div class="flex flex-col items-center justify-center h-full py-20 text-center space-y-2">
+              <span class="text-3xl text-slate-600">🕸️</span>
+              <p class="text-slate-300 font-medium">Select any node on the graph</p>
+              <p class="text-[11px] text-slate-500 max-w-xs leading-relaxed">
+                Click a node to inspect Neo4j Cypher representation, structural linkages, incoming/outgoing relationship edges, and chunk provenance.
+              </p>
             </div>
           </div>
         </div>
