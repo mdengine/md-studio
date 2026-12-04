@@ -110,7 +110,7 @@
             <span>Document Library & Batch Ingestion</span>
           </h1>
           <p class="text-sm text-slate-400 mt-1">
-            Browse indexed presentations, upload single or multiple files (.pptx, .pdf, .docx, .xlsx, images), inspect all 9 pipeline artifacts, and verify 7-stage step logs.
+            Browse indexed files, upload single or batch PowerPoint (.pptx), PDF, Word (.docx), Excel (.xlsx), Image, CSV, or Markdown files, inspect all 9 pipeline artifacts, and verify 8-stage step logs.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
@@ -128,22 +128,35 @@
 
       <!-- Multiple Document Drag & Drop / Batch Queue Card -->
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-sm space-y-4">
-        <div class="flex items-center justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <h3 class="text-base font-semibold text-white flex items-center gap-2">
             <span>Multi-File Ingestion Dropzone</span>
             <span class="text-xs bg-slate-800 text-indigo-400 border border-indigo-500/30 px-2 py-0.5 rounded-full font-medium">Batch Pipeline</span>
           </h3>
-          <span class="text-xs text-slate-400">PowerPoint (.pptx), PDF, Word (.docx), Excel (.xlsx), Images (PNG/JPG), Markdown (up to 50MB)</span>
+          <span class="text-xs text-slate-400">PowerPoint (.pptx/.ppt), PDF, Word (.docx/.doc), Excel (.xlsx/.xls), Images (PNG/JPG/TIFF/BMP/WEBP), CSV, Markdown/Text (up to 50MB per file)</span>
         </div>
 
         <div id="dropzone" class="border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-xl p-8 text-center cursor-pointer bg-slate-950/40 hover:bg-slate-900/40 transition">
           <input type="file" id="batch-file-input" multiple class="hidden" onchange="Studio.handleBatchFilesSelected(event)" accept=".pptx,.ppt,.pdf,.docx,.doc,.xlsx,.xls,.png,.jpg,.jpeg,.tiff,.bmp,.webp,.csv,.md,.txt,.json">
-          <div class="flex flex-col items-center justify-center space-y-2 pointer-events-none">
+          <div class="flex flex-col items-center justify-center space-y-3 pointer-events-none">
             <div class="w-12 h-12 rounded-full bg-indigo-950/80 border border-indigo-800/60 flex items-center justify-center text-indigo-400 text-xl">
               📂
             </div>
-            <div class="text-sm font-semibold text-white">Click or drag & drop PowerPoint presentations (.pptx) or documents here</div>
-            <div class="text-xs text-slate-400">Executes 7 stages: Conversion $\rightarrow$ OCR $\rightarrow$ Slide Chunks $\rightarrow$ Semantic Chunks $\rightarrow$ Embeddings $\rightarrow$ Vector/Graph Indexing $\rightarrow$ Linkage</div>
+            <div class="text-sm font-semibold text-white">
+              Click or drag &amp; drop PowerPoint (.pptx/.ppt), PDF, Word (.docx), Excel (.xlsx), Images (PNG/JPG), CSV, or Markdown files here
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
+              <span class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700/80 text-amber-300">📊 PowerPoint (.pptx, .ppt)</span>
+              <span class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700/80 text-rose-300">📕 PDF (.pdf)</span>
+              <span class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700/80 text-sky-300">📘 Word (.docx, .doc)</span>
+              <span class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700/80 text-emerald-300">📗 Excel &amp; CSV (.xlsx, .xls, .csv)</span>
+              <span class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700/80 text-purple-300">🖼️ Images (PNG, JPG, TIFF, BMP, WEBP)</span>
+              <span class="px-2 py-0.5 rounded-md bg-slate-900 border border-slate-700/80 text-slate-300">📝 Markdown &amp; Text (.md, .txt, .json)</span>
+              <span class="px-2 py-0.5 rounded-md bg-indigo-950/80 border border-indigo-800/70 text-indigo-300 font-medium">Up to 50MB / file</span>
+            </div>
+            <div class="text-xs text-slate-400">
+              Executes 8 stages: Validation &amp; Security &rarr; Format Conversion &rarr; Image OCR &rarr; Table Parsing &rarr; Slide/Page &amp; Semantic Chunks &rarr; Vector &amp; BM25 Indexing &rarr; Knowledge Graph &rarr; Storage Persistence
+            </div>
           </div>
         </div>
 
@@ -177,7 +190,7 @@
         <!-- Search Bar and Mode Pills -->
         <div class="space-y-3">
           <div class="flex gap-2">
-            <input type="text" id="doc-search-input" placeholder="Search across documents (e.g. Daily settlement cutoff occurs at 18:00 IST)..." onkeydown="if(event.key==='Enter')Studio.runDocumentSearch()" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-4 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+            <input type="text" id="doc-search-input" placeholder="Search across documents (e.g. Java thread synchronization or red-black tree invariants)..." onkeydown="if(event.key==='Enter')Studio.runDocumentSearch()" class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-4 py-2.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
             <button onclick="Studio.runDocumentSearch()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-5 py-2.5 rounded-lg transition">
               🔍 Search
             </button>
