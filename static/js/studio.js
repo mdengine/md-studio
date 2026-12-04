@@ -1965,11 +1965,12 @@ const Studio = {
             `;
           }
 
+          const displayContent = this.stripDuplicateReferences(m.content, m.citations);
           html += `
             <div class="flex items-start space-x-3 max-w-2xl">
               <div class="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white text-xs font-bold shrink-0">MD</div>
               <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 text-xs text-slate-200 space-y-2 flex-1 shadow-sm">
-                <div class="leading-relaxed whitespace-pre-wrap">${this.escapeHtml(m.content)}</div>
+                <div class="leading-relaxed whitespace-pre-wrap">${this.escapeHtml(displayContent)}</div>
                 ${citHtml}
               </div>
             </div>
@@ -2118,10 +2119,11 @@ const Studio = {
         `;
       }
 
+      const cleanAnswer = this.stripDuplicateReferences(resp.answer, resp.citations);
       assistantDiv.innerHTML = `
         <div class="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white text-xs font-bold shrink-0">MD</div>
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 text-xs text-slate-200 space-y-2 flex-1 shadow-sm">
-          <div class="leading-relaxed whitespace-pre-wrap">${this.escapeHtml(resp.answer)}</div>
+          <div class="leading-relaxed whitespace-pre-wrap">${this.escapeHtml(cleanAnswer)}</div>
           ${citationsHtml}
           <div class="flex flex-wrap items-center gap-3 pt-2 text-[10px] text-slate-500 border-t border-slate-800">
             <span>Latency: <strong>${resp.latency_ms}ms</strong></span>
@@ -2140,6 +2142,12 @@ const Studio = {
         </div>
       `;
     }
+  },
+
+  stripDuplicateReferences(text, citations) {
+    if (!text) return "";
+    if (!citations || citations.length === 0) return text;
+    return String(text).replace(/\n+#{1,4}\s*References\b[\s\S]*$/i, "").trimEnd();
   },
 
   formatCitationLocation(c) {

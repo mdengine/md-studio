@@ -362,6 +362,8 @@ class ChatService:
             if enriched_resp is not None and sess.messages:
                 for msg in reversed(sess.messages):
                     if getattr(msg, "turn_id", None) == enriched_resp.turn_id and msg.role == MessageRole.ASSISTANT:
+                        if enriched_resp.answer:
+                            msg.content = enriched_resp.answer
                         msg.citations = list(enriched_resp.citations)
                         msg.evidence_references = [c.format_link() for c in enriched_resp.citations]
                         changed = True
@@ -446,6 +448,13 @@ class ChatService:
 
             # Redact generated response answer, query echo, warnings, and errors
             if resp.answer:
+                if getattr(resp, "citations", None):
+                    resp.answer = re.sub(
+                        r"\n+#{1,4}\s*References\b[\s\S]*$",
+                        "",
+                        resp.answer,
+                        flags=re.IGNORECASE,
+                    ).rstrip()
                 resp.answer = self.redact_text(resp.answer)
             if getattr(resp, "query", None):
                 resp.query = self.redact_text(resp.query)

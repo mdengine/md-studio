@@ -167,6 +167,7 @@ def test_global_chat_turn_without_doc_scope(client, auth_headers):
     assert data["document_id"] is None
     assert len(data["citations"]) > 0
     assert len(data["answer"]) > 10
+    assert "### References" not in data["answer"]
 
 
 def test_chat_citations_pdf_word_ppt_page_numbers_images_and_popup_api(client, auth_headers):
@@ -287,6 +288,10 @@ def test_chat_citations_pdf_word_ppt_page_numbers_images_and_popup_api(client, a
     assert pptx_cit["location_type"] == "pptx"
     assert pptx_cit["slide"] == 2
     assert pptx_cit["custom_metadata"]["page_label"] == "Slide 2"
+    assert "### References" not in t_pdf.json()["answer"]
+    assert "### References" not in docx_data["answer"]
+    assert "### References" not in reloaded_msgs[-1]["content"]
+    assert "### References" not in t_pptx.json()["answer"]
 
     # Verify /chat template renders clickable citation detail modal
     chat_html = client.get("/chat", headers=auth_headers).text
