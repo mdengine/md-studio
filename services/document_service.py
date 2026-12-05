@@ -7,6 +7,7 @@ semantic parent-child chunking, vector indexing, and incremental knowledge graph
 """
 
 import contextlib
+import copy
 import csv
 from dataclasses import dataclass, field
 import hashlib
@@ -32,8 +33,15 @@ if CORE_SRC.exists() and str(CORE_SRC) not in sys.path:
 
 logger = logging.getLogger("md-studio.documents")
 
-from md_generator.semantic.model.schema import CanonicalMetadata, SemanticChunk, SemanticDocument, SourceLocation
+from md_generator.semantic.model.schema import (
+    CanonicalMetadata,
+    ChunkLineage,
+    SemanticChunk,
+    SemanticDocument,
+    SourceLocation,
+)
 from md_generator.semantic.chunkers.document import ContextualDocumentChunker, DocumentChunkerConfig
+from md_generator.semantic.embedding_text import EmbeddingTextBuilder
 from md_generator.image import DocumentImageExtractor, OCREnricher, UnifiedOCRAdapter
 from md_generator.table import MarkdownTableParser, TableData
 from md_generator.graph.extractor import extract
@@ -45,6 +53,7 @@ from md_generator.vector.providers.mock import MockEmbeddingProvider
 from md_generator.vector.registry import EmbeddingModelRegistry
 from md_generator.vector.model import CollectionConfig, EmbeddingRecord
 from md_generator.retrieval.bm25 import BM25Index
+from services.redaction_utils import create_studio_security_redactor, redact_structure
 
 from config import (
     ARTIFACTS_DIR,
@@ -162,6 +171,8 @@ class DocumentService:
             preserve_sentences=True,
         )
         self.chunker = ContextualDocumentChunker(config=chunker_cfg)
+        self.embedding_text_builder = EmbeddingTextBuilder()
+        self.redactor = create_studio_security_redactor()
         self.ocr_adapter = UnifiedOCRAdapter()
         self.enricher = OCREnricher(ocr_adapter=self.ocr_adapter, base_asset_dir=UPLOAD_DIR)
         self.graph_store = InMemoryGraphStore()
@@ -204,6 +215,192 @@ class DocumentService:
     def _is_legacy_untyped_model(model_name: Optional[str]) -> bool:
         val = (model_name or "").strip().lower()
         return val in ("", "mock", "persisted")
+
+    @staticmethod
+    def _deserialize_source_location(data: Dict[str, Any]) -> Optional[SourceLocation]:
+        """Deserializes persisted source_location safely without fabricating an empty dict."""
+        raw_loc = data.get("source_location")
+        if not raw_loc:
+            return None
+        return SourceLocation.from_dict(raw_loc)
+
+    @staticmethod
+    def _extract_chunk_lineage_fields(chunk: SemanticChunk, fallback_seq: int = 0) -> Dict[str, Any]:
+        """Extracts canonical lineage attributes from ChunkLineage cleanly."""
+        lineage = getattr(chunk, "lineage", None)
+        seq = getattr(lineage, "sequence_index", fallback_seq) if lineage is not None else fallback_seq
+        return {
+            "source_hash": getattr(lineage, "source_hash", "") if lineage is not None else "",
+            "chunk_hash": getattr(lineage, "chunk_hash", "") if lineage is not None else "",
+            "parent_chunk_id": getattr(lineage, "parent_chunk_id", None) if lineage is not None else getattr(chunk, "parent_chunk_id", None),
+            "previous_chunk_id": getattr(lineage, "previous_chunk_id", None) if lineage is not None else getattr(chunk, "previous_chunk_id", None),
+            "next_chunk_id": getattr(lineage, "next_chunk_id", None) if lineage is not None else getattr(chunk, "next_chunk_id", None),
+            "sequence_index": seq if seq is not None else fallback_seq,
+            "location": getattr(lineage, "location", None) if lineage is not None else getattr(chunk, "location", None),
+        }
+
+    @staticmethod
+    def _normalize_chunk_location(chunk: SemanticChunk, filename: str, ext: str) -> SourceLocation:
+        """Normalizes chunk SourceLocation while strictly preserving existing ChunkLineage links."""
+        orig_loc = getattr(getattr(chunk, "lineage", None), "location", None)
+        ext_l = (ext or "").lower()
+        if ext_l == ".pdf":
+            loc_type = "pdf"
+        elif ext_l in (".pptx", ".ppt"):
+            loc_type = "pptx"
+        elif ext_l in (".docx", ".doc"):
+            loc_type = "docx"
+        elif ext_l in (".xlsx", ".xls"):
+            loc_type = "xlsx"
+        else:
+            loc_type = getattr(orig_loc, "location_type", None) or "generic"
+
+        uri = f"/uploads/{filename}"
+        path = f"/uploads/{filename}"
+        text = getattr(chunk, "sanitized_content", "") or ""
+        loc_kwargs: Dict[str, Any] = {
+            "location_type": loc_type,
+            "path": path,
+            "uri": uri,
+        }
+
+        if loc_type == "pdf":
+            page_num = getattr(orig_loc, "page", None) if orig_loc and orig_loc.location_type == "pdf" else None
+            if page_num is None:
+                pages_found = re.findall(r"##\s*Page\s*(\d+)", text)
+                if len(pages_found) == 1:
+                    page_num = int(pages_found[0])
+            loc_kwargs["page"] = page_num
+        elif loc_type == "pptx":
+            slide_num = getattr(orig_loc, "slide", None) if orig_loc and orig_loc.location_type == "pptx" else None
+            if slide_num is None:
+                slides_found = re.findall(r"##\s*Slide\s*(\d+)", text)
+                if len(slides_found) == 1:
+                    slide_num = int(slides_found[0])
+            loc_kwargs["slide"] = slide_num
+        elif loc_type == "docx":
+            section_name = getattr(orig_loc, "section", None) if orig_loc and orig_loc.location_type == "docx" else None
+            if section_name is None:
+                headings = re.findall(r"^#{1,3}\s+(.+)$", text, flags=re.MULTILINE)
+                filtered = [h.strip() for h in headings if not h.strip().startswith("Word Document:")]
+                if len(filtered) == 1:
+                    section_name = filtered[0]
+            loc_kwargs["section"] = section_name
+        elif loc_type == "xlsx":
+            sheet_name = getattr(orig_loc, "sheet", None) if orig_loc and orig_loc.location_type == "xlsx" else None
+            if sheet_name is None:
+                sheets_found = re.findall(r"##\s*Sheet\s*([^\n]+)", text, flags=re.IGNORECASE)
+                if len(sheets_found) == 1:
+                    sheet_name = f"Sheet {sheets_found[0].strip()}"
+            loc_kwargs["sheet"] = sheet_name
+            if orig_loc and orig_loc.location_type == "xlsx" and getattr(orig_loc, "cell", None) is not None:
+                loc_kwargs["cell"] = orig_loc.cell
+
+        resolved_loc = SourceLocation(**loc_kwargs)
+        if chunk.lineage is not None:
+            chunk.lineage.location = resolved_loc
+        else:
+            chunk.lineage = ChunkLineage(location=resolved_loc)
+        return resolved_loc
+
+    def _redact_text(self, text: str) -> str:
+        return self.redactor.redact(text).sanitized_content if text else ""
+
+    @staticmethod
+    def _build_chunk_index_metadata(
+        doc_id: str,
+        filename: str,
+        lin: Dict[str, Any],
+        chunk_meta_obj: Optional[CanonicalMetadata] = None,
+        redact_fn: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """Builds canonical index metadata payload aligned with ChunkLineage and inherited metadata."""
+        loc = lin.get("location")
+        loc_type = loc.location_type if loc is not None else "generic"
+        meta: Dict[str, Any] = {
+            "document_id": doc_id,
+            "filename": filename,
+            "source_uri": f"/uploads/{filename}",
+            "source_path": f"/uploads/{filename}",
+            "location_type": loc_type,
+            "source_location": loc.to_dict() if loc is not None else None,
+            "parent_chunk_id": lin.get("parent_chunk_id"),
+            "previous_chunk_id": lin.get("previous_chunk_id"),
+            "next_chunk_id": lin.get("next_chunk_id"),
+            "sequence_index": lin.get("sequence_index", 0),
+        }
+        if loc is not None:
+            for domain_field in ("page", "slide", "section", "sheet", "cell"):
+                val = getattr(loc, domain_field, None)
+                if val is not None:
+                    meta[domain_field] = val
+        if chunk_meta_obj is not None:
+            for inherited_key in (
+                "document_title",
+                "document_version",
+                "ingestion_timestamp",
+                "acl",
+                "security_classification",
+                "section_title",
+                "section_path",
+                "heading_level",
+                "table_id",
+                "figure_id",
+                "caption",
+                "chunk_type",
+                "semantic_key",
+                "content_hash",
+                "token_count",
+                "extraction_method",
+                "ocr_metadata",
+            ):
+                val = getattr(chunk_meta_obj, inherited_key, None)
+                if val not in (None, "", [], {}):
+                    meta[inherited_key] = redact_structure(val, redact_fn) if redact_fn else val
+        return meta
+
+    def _build_embedding_record_from_chunk(
+        self,
+        chunk: SemanticChunk,
+        idx: int,
+        doc_id: str,
+        filename: str,
+        tenant_id: str,
+        vector: List[float],
+        embedding_text: Optional[str] = None,
+    ) -> Tuple[EmbeddingRecord, Dict[str, Any]]:
+        """Builds EmbeddingRecord and BM25 metadata from a SemanticChunk with single-source lineage."""
+        lin = self._extract_chunk_lineage_fields(chunk, fallback_seq=idx)
+        raw_meta_obj = getattr(chunk, "metadata", None)
+        meta_obj = raw_meta_obj if isinstance(raw_meta_obj, CanonicalMetadata) else None
+        chunk_meta = self._build_chunk_index_metadata(
+            doc_id,
+            filename,
+            lin,
+            chunk_meta_obj=meta_obj,
+            redact_fn=self._redact_text,
+        )
+        sem_key = (getattr(meta_obj, "semantic_key", None) if meta_obj else None) or f"k_{idx}"
+        rec = EmbeddingRecord(
+            embedding_id=f"emb_{doc_id[:8]}_{idx}",
+            chunk_id=chunk.chunk_id,
+            document_id=doc_id,
+            vector=vector,
+            dimension=self.embedding_dim,
+            provider_name=str(getattr(self.embedding_provider, "provider_name", "mock")),
+            model_name=self.embedding_model_id,
+            model_version="1.0",
+            sanitized_content=chunk.sanitized_content,
+            semantic_key=sem_key,
+            tenant_id=tenant_id,
+            parent_chunk_id=lin["parent_chunk_id"],
+            source_location=lin["location"],
+            payload=chunk_meta,
+            previous_chunk_id=lin["previous_chunk_id"],
+            next_chunk_id=lin["next_chunk_id"],
+            embedding_text=embedding_text if embedding_text is not None else getattr(chunk, "embedding_text", None),
+        )
+        return rec, chunk_meta
 
     def _validate_persisted_vectors(self, raw_vecs: Any, source_path: Path) -> None:
         """Validates persisted vectors schema, dimension, and model ID compatibility."""
@@ -258,10 +455,18 @@ class DocumentService:
 
                                 if doc_id and doc_id not in self._documents[tenant_id]:
                                     # Restore sem_doc and chunks
+                                    item_meta = item.get("metadata") or {}
                                     meta = CanonicalMetadata(
                                         source_type=f"doc{ext}",
                                         source_path=f"/uploads/{filename}",
                                         source_uri=f"file:///uploads/{filename}",
+                                        document_id=doc_id,
+                                        tenant_id=tenant_id,
+                                        filename=filename,
+                                        document_title=item_meta.get("document_title") or item_meta.get("title") or filename,
+                                        document_version=item_meta.get("document_version"),
+                                        ingestion_timestamp=item.get("created_at"),
+                                        acl=list(item_meta.get("acl") or []),
                                     )
                                     sem_doc = SemanticDocument(
                                         schema_version="1.0",
@@ -271,6 +476,9 @@ class DocumentService:
                                         metadata=meta,
                                     )
                                     chunks = self.chunker.chunk_document(sem_doc)
+                                    for c in chunks:
+                                        self._normalize_chunk_location(c, filename, ext)
+                                    chunks_by_id = {c.chunk_id: c for c in chunks}
                                     tables = MarkdownTableParser.parse_tables(enriched_md)
 
                                     # Restore BM25 and vector stores
@@ -291,7 +499,48 @@ class DocumentService:
                                             for idx, r in enumerate(raw_vecs):
                                                 c_id = r.get("chunk_id", f"chk_{doc_id[:8]}_{idx}")
                                                 c_text = r.get("sanitized_content", "")
-                                                bm25.add_document(c_id, c_text, tenant_id=tenant_id, metadata={"document_id": doc_id})
+                                                restored_loc = self._deserialize_source_location(r)
+                                                restored_parent = r.get("parent_chunk_id")
+                                                restored_prev = r.get("previous_chunk_id")
+                                                restored_next = r.get("next_chunk_id")
+                                                restored_seq = r.get("sequence_index", 0)
+                                                restored_sem_key = r.get("semantic_key") or f"k_{idx}"
+                                                restored_emb_text = r.get("embedding_text")
+
+                                                # Keep chunk lineage and restored record location consistent
+                                                matched_chk = chunks_by_id.get(c_id)
+                                                if matched_chk is not None and matched_chk.lineage is not None:
+                                                    if restored_loc is not None:
+                                                        matched_chk.lineage.location = restored_loc
+                                                    if restored_parent is not None:
+                                                        matched_chk.lineage.parent_chunk_id = restored_parent
+                                                    if restored_prev is not None:
+                                                        matched_chk.lineage.previous_chunk_id = restored_prev
+                                                    if restored_next is not None:
+                                                        matched_chk.lineage.next_chunk_id = restored_next
+                                                    if "sequence_index" in r and r.get("sequence_index") is not None:
+                                                        matched_chk.lineage.sequence_index = restored_seq
+                                                    matched_chk.lineage.validate()
+
+                                                bm25_meta = dict(r.get("payload") or {"document_id": doc_id})
+                                                bm25_meta.setdefault("document_id", doc_id)
+                                                if restored_parent is not None:
+                                                    bm25_meta["parent_chunk_id"] = restored_parent
+                                                if restored_prev is not None:
+                                                    bm25_meta["previous_chunk_id"] = restored_prev
+                                                if restored_next is not None:
+                                                    bm25_meta["next_chunk_id"] = restored_next
+                                                if "sequence_index" in r and r.get("sequence_index") is not None:
+                                                    bm25_meta["sequence_index"] = restored_seq
+                                                if restored_loc is not None:
+                                                    bm25_meta["source_location"] = restored_loc.to_dict()
+                                                    bm25_meta["location_type"] = restored_loc.location_type
+                                                    for df in ("page", "slide", "section", "sheet", "cell"):
+                                                        dval = getattr(restored_loc, df, None)
+                                                        if dval is not None:
+                                                            bm25_meta[df] = dval
+
+                                                bm25.add_document(c_id, c_text, tenant_id=tenant_id, metadata=bm25_meta)
                                                 records.append(
                                                     EmbeddingRecord(
                                                         embedding_id=r.get("embedding_id", f"emb_{doc_id[:8]}_{idx}"),
@@ -303,9 +552,14 @@ class DocumentService:
                                                         model_name=r.get("model_name", "persisted"),
                                                         model_version="1.0",
                                                         sanitized_content=c_text,
-                                                        semantic_key=f"k_{idx}",
+                                                        semantic_key=restored_sem_key,
                                                         tenant_id=tenant_id,
-                                                        payload=r.get("payload", {"document_id": doc_id}),
+                                                        parent_chunk_id=restored_parent,
+                                                        source_location=restored_loc,
+                                                        payload=bm25_meta,
+                                                        previous_chunk_id=restored_prev,
+                                                        next_chunk_id=restored_next,
+                                                        embedding_text=restored_emb_text,
                                                     )
                                                 )
                                         except Exception as vec_err:
@@ -319,24 +573,25 @@ class DocumentService:
 
                                     if not records:
                                         for idx, c in enumerate(chunks):
-                                            bm25.add_document(c.chunk_id, c.sanitized_content, tenant_id=tenant_id, metadata={"document_id": doc_id})
-                                            vec = self.embedding_provider.embed_texts([c.sanitized_content])[0]
-                                            records.append(
-                                                EmbeddingRecord(
-                                                    embedding_id=f"emb_{doc_id[:8]}_{idx}",
-                                                    chunk_id=c.chunk_id,
-                                                    document_id=doc_id,
-                                                    vector=vec,
-                                                    dimension=self.embedding_dim,
-                                                    provider_name=str(getattr(self.embedding_provider, "provider_name", "mock")),
-                                                    model_name=self.embedding_model_id,
-                                                    model_version="1.0",
-                                                    sanitized_content=c.sanitized_content,
-                                                    semantic_key=f"k_{idx}",
-                                                    tenant_id=tenant_id,
-                                                    payload={"document_id": doc_id},
-                                                )
+                                            redacted_emb_text = self.embedding_text_builder.build(
+                                                sanitized_content=c.sanitized_content,
+                                                metadata=c.metadata,
+                                                location=c.lineage.location if c.lineage else None,
+                                                redact_fn=self._redact_text,
                                             )
+                                            c.embedding_text = redacted_emb_text
+                                            vec = self.embedding_provider.embed_texts([redacted_emb_text])[0]
+                                            rec, chunk_meta = self._build_embedding_record_from_chunk(
+                                                chunk=c,
+                                                idx=idx,
+                                                doc_id=doc_id,
+                                                filename=filename,
+                                                tenant_id=tenant_id,
+                                                vector=vec,
+                                                embedding_text=redacted_emb_text,
+                                            )
+                                            bm25.add_document(c.chunk_id, c.sanitized_content, tenant_id=tenant_id, metadata=chunk_meta)
+                                            records.append(rec)
                                     vstore.upsert_records(records, tenant_id=tenant_id)
 
                                     # Restore graph
@@ -564,6 +819,9 @@ class DocumentService:
         content: str,
         tenant_id: str,
         file_bytes: Optional[bytes] = None,
+        document_title: Optional[str] = None,
+        document_version: Optional[str] = None,
+        acl: Optional[List[str]] = None,
     ) -> StudioDocument:
         """Processes and indexes a document with OCR, tables, chunks, and graph reconciliation."""
         with self._lock:
@@ -622,11 +880,20 @@ class DocumentService:
             log_step(4, "Structural Table Parsing", "completed", f"Parsed {len(tables)} Markdown table(s) with column headers and cell alignments.")
 
             # Step 5: Semantic Document and Chunking
-            loc_type = "pdf" if ext == ".pdf" else ("pptx" if ext == ".pptx" else "generic")
+            ingest_ts = time.time()
+            resolved_doc_title = document_title or filename
             meta = CanonicalMetadata(
                 source_type=f"doc{ext}",
                 source_path=f"/uploads/{filename}",
                 source_uri=f"file:///uploads/{filename}",
+                document_id=doc_id,
+                tenant_id=tenant_id,
+                filename=filename,
+                document_title=resolved_doc_title,
+                document_version=document_version,
+                ingestion_timestamp=ingest_ts,
+                acl=list(acl or []),
+                extraction_method=conv_info,
             )
             sem_doc = SemanticDocument(
                 schema_version="1.0",
@@ -638,57 +905,31 @@ class DocumentService:
             chunks = self.chunker.chunk_document(sem_doc)
             log_step(5, "Hierarchical Chunking", "completed", f"Emitted {len(chunks)} semantic chunks (parent-child linked) with deterministic SHA-256 IDs.")
 
-            # Step 6: Index into BM25 and Vector Store
+            # Step 6: Index into BM25 and Vector Store (preserving canonical ChunkLineage & redacted embedding_text)
             vstore = self.vector_stores[tenant_id]
             bm25 = self.bm25_indices[tenant_id]
             records = []
             for idx, c in enumerate(chunks):
-                # Determine slide number if presentation format
-                slide_num = None
-                slides_found = re.findall(r"##\s*Slide\s*(\d+)", c.sanitized_content)
-                if len(slides_found) == 1:
-                    slide_num = int(slides_found[0])
-
-                from md_generator.semantic.model.schema import ChunkLineage, SourceLocation
-                is_presentation = ext in (".pptx", ".ppt")
-                loc_kwargs = {
-                    "location_type": "pptx" if is_presentation else "generic",
-                    "path": f"/uploads/{filename}",
-                    "uri": f"/uploads/{filename}",
-                }
-                if is_presentation and slide_num is not None:
-                    loc_kwargs["slide"] = slide_num
-
-                c.lineage = ChunkLineage(location=SourceLocation(**loc_kwargs))
-
-                chunk_meta = {
-                    "document_id": doc_id,
-                    "filename": filename,
-                    "source_uri": f"/uploads/{filename}",
-                    "source_path": f"/uploads/{filename}",
-                    "slide": slide_num if is_presentation else None,
-                    "location_type": "pptx" if is_presentation else "generic",
-                }
-
-                bm25.add_document(c.chunk_id, c.sanitized_content, tenant_id=tenant_id, metadata=chunk_meta)
-                vec = self.embedding_provider.embed_texts([c.sanitized_content])[0]
-                records.append(
-                    EmbeddingRecord(
-                        embedding_id=f"emb_{doc_id[:8]}_{idx}",
-                        chunk_id=c.chunk_id,
-                        document_id=doc_id,
-                        vector=vec,
-                        dimension=self.embedding_dim,
-                        provider_name=str(getattr(self.embedding_provider, "provider_name", "mock")),
-                        model_name=self.embedding_model_id,
-                        model_version="1.0",
-                        sanitized_content=c.sanitized_content,
-                        semantic_key=f"k_{idx}",
-                        tenant_id=tenant_id,
-                        source_location=c.lineage.location if c.lineage else None,
-                        payload=chunk_meta,
-                    )
+                loc = self._normalize_chunk_location(c, filename, ext)
+                redacted_emb_text = self.embedding_text_builder.build(
+                    sanitized_content=c.sanitized_content,
+                    metadata=c.metadata,
+                    location=loc,
+                    redact_fn=self._redact_text,
                 )
+                c.embedding_text = redacted_emb_text
+                vec = self.embedding_provider.embed_texts([redacted_emb_text])[0]
+                rec, chunk_meta = self._build_embedding_record_from_chunk(
+                    chunk=c,
+                    idx=idx,
+                    doc_id=doc_id,
+                    filename=filename,
+                    tenant_id=tenant_id,
+                    vector=vec,
+                    embedding_text=redacted_emb_text,
+                )
+                bm25.add_document(c.chunk_id, c.sanitized_content, tenant_id=tenant_id, metadata=chunk_meta)
+                records.append(rec)
             vstore.upsert_records(records, tenant_id=tenant_id)
             log_step(6, "Vector & Keyword Indexing", "completed", f"Registered {len(chunks)} records in BM25 inverted index and vector collection (dimension 384).")
 
@@ -710,13 +951,20 @@ class DocumentService:
                 file_size_bytes=file_size,
                 raw_content=sanitized_content,
                 enriched_content=enriched_md,
-                created_at=time.time(),
+                created_at=ingest_ts,
                 chunks_count=len(chunks),
                 tables_count=len(tables),
                 images_count=len(enrich_res.enriched_images),
                 ocr_operations_count=enrich_res.ocr_operations_count,
                 status="processed",
-                metadata={"title": filename, "source_type": f"doc{ext}", "processing_logs": step_logs},
+                metadata={
+                    "title": resolved_doc_title,
+                    "document_title": resolved_doc_title,
+                    "document_version": document_version,
+                    "acl": list(acl or []),
+                    "source_type": f"doc{ext}",
+                    "processing_logs": step_logs,
+                },
                 processing_logs=step_logs,
             )
 
@@ -776,6 +1024,20 @@ class DocumentService:
             self._ensure_tenant_resources(tenant_id)
             return self._chunks[tenant_id].get(document_id, [])
 
+    def get_tenant_chunk_store(
+        self,
+        tenant_id: str,
+        allowed_document_ids: Optional[Set[str]] = None,
+        allowed_acls: Optional[Set[str]] = None,
+    ) -> "StudioAuthorizedChunkStore":
+        """Returns a tenant-, document-, ACL-, and deletion-enforced read-only chunk store."""
+        return StudioAuthorizedChunkStore(
+            service=self,
+            tenant_id=tenant_id,
+            allowed_document_ids=allowed_document_ids,
+            allowed_acls=allowed_acls,
+        )
+
     def get_tables(self, document_id: str, tenant_id: str) -> List[TableData]:
         with self._lock:
             self._ensure_tenant_resources(tenant_id)
@@ -829,14 +1091,27 @@ class DocumentService:
                     "token_count": len(c.sanitized_content.split()),
                 })
 
-            # 4. Semantic chunks (parent-child linkage)
+            # 4. Semantic chunks (parent-child & sibling linkage)
+            children_by_parent: Dict[str, List[str]] = {}
+            for chk in chunks:
+                p_cid = self._extract_chunk_lineage_fields(chk).get("parent_chunk_id")
+                if p_cid:
+                    children_by_parent.setdefault(p_cid, []).append(chk.chunk_id)
+
             semantic_chunks = []
-            for c in chunks:
+            for idx, c in enumerate(chunks):
+                lin = self._extract_chunk_lineage_fields(c, fallback_seq=idx)
+                c_meta = getattr(c, "metadata", None)
                 semantic_chunks.append({
                     "chunk_id": c.chunk_id,
-                    "parent_chunk_id": getattr(c, "parent_chunk_id", None),
-                    "child_chunk_ids": getattr(c, "child_chunk_ids", []),
-                    "semantic_key": getattr(c, "semantic_key", None),
+                    "parent_chunk_id": lin["parent_chunk_id"],
+                    "previous_chunk_id": lin["previous_chunk_id"],
+                    "next_chunk_id": lin["next_chunk_id"],
+                    "sequence_index": lin["sequence_index"],
+                    "child_chunk_ids": children_by_parent.get(c.chunk_id, []),
+                    "semantic_key": getattr(c_meta, "semantic_key", None) or getattr(c, "semantic_key", None),
+                    "chunk_type": getattr(c_meta, "chunk_type", None),
+                    "section_path": list(getattr(c_meta, "section_path", []) or []),
                     "content": c.sanitized_content,
                 })
 
@@ -1176,7 +1451,6 @@ class DocumentService:
                 if len(images_payload) >= 4:
                     break
 
-        hierarchy = list(getattr(target_chk, "section_hierarchy", []) or []) if target_chk else []
         raw_meta_obj = getattr(target_chk, "metadata", None) if target_chk else None
         raw_chk_meta: Dict[str, Any] = {}
         if isinstance(raw_meta_obj, dict):
@@ -1188,8 +1462,34 @@ class DocumentService:
                 for k, v in vars(raw_meta_obj).items():
                     if not k.startswith("_") and isinstance(v, (str, int, float, bool, list, dict)) and v not in (None, "", [], {}):
                         raw_chk_meta[k] = v
+
+        hierarchy = list(
+            raw_chk_meta.get("section_path")
+            or (getattr(target_chk, "section_hierarchy", []) if target_chk else [])
+            or []
+        )
+        if not section and raw_chk_meta.get("section_title"):
+            section = str(raw_chk_meta["section_title"])
+        resolved_title = (
+            raw_chk_meta.get("document_title")
+            or (getattr(target_chk, "document_title", None) if target_chk else None)
+            or (doc.metadata.get("document_title") if isinstance(doc.metadata, dict) else None)
+            or doc.filename
+        )
+        resolved_sem_key = raw_chk_meta.get("semantic_key") or (getattr(target_chk, "semantic_key", None) if target_chk else None)
         if loc_type == "image" and images_payload:
             images_payload[0]["ocr_text"] = images_payload[0].get("ocr_text") or chunk_ocr_text
+
+        target_lin = self._extract_chunk_lineage_fields(target_chk, fallback_seq=max(0, chunk_idx)) if target_chk else {}
+        target_child_ids = (
+            [
+                c.chunk_id
+                for c in chunks
+                if self._extract_chunk_lineage_fields(c).get("parent_chunk_id") == target_chk.chunk_id
+            ]
+            if target_chk
+            else []
+        )
 
         return {
             "document": {
@@ -1210,14 +1510,20 @@ class DocumentService:
                 "total_chunks": len(chunks),
                 "full_content": chunk_text,
                 "token_count": len(chunk_text.split()),
-                "semantic_key": getattr(target_chk, "semantic_key", None) if target_chk else None,
-                "parent_chunk_id": getattr(target_chk, "parent_chunk_id", None) if target_chk else None,
-                "child_chunk_ids": list(getattr(target_chk, "child_chunk_ids", []) or []) if target_chk else [],
-                "previous_chunk_id": getattr(target_chk, "previous_chunk_id", None) if target_chk else None,
-                "next_chunk_id": getattr(target_chk, "next_chunk_id", None) if target_chk else None,
-                "document_title": getattr(target_chk, "document_title", None) if target_chk else doc.filename,
+                "semantic_key": resolved_sem_key,
+                "chunk_type": raw_chk_meta.get("chunk_type"),
+                "parent_chunk_id": target_lin.get("parent_chunk_id"),
+                "child_chunk_ids": target_child_ids,
+                "previous_chunk_id": target_lin.get("previous_chunk_id"),
+                "next_chunk_id": target_lin.get("next_chunk_id"),
+                "sequence_index": target_lin.get("sequence_index") if target_chk else None,
+                "document_title": resolved_title,
+                "document_version": raw_chk_meta.get("document_version"),
                 "section_title": section,
                 "section_hierarchy": hierarchy,
+                "table_id": raw_chk_meta.get("table_id"),
+                "figure_id": raw_chk_meta.get("figure_id"),
+                "caption": raw_chk_meta.get("caption"),
             },
             "location": {
                 "location_type": loc_type,
@@ -1244,8 +1550,9 @@ class DocumentService:
                 "section": section,
                 "section_hierarchy": hierarchy,
                 "is_estimated_page": is_estimated_page,
-                "semantic_key": getattr(target_chk, "semantic_key", None) if target_chk else None,
-                "parent_chunk_id": getattr(target_chk, "parent_chunk_id", None) if target_chk else None,
+                "semantic_key": resolved_sem_key,
+                "document_title": resolved_title,
+                "parent_chunk_id": target_lin.get("parent_chunk_id"),
                 "chunk_index": chunk_idx if chunk_idx >= 0 else None,
                 "total_chunks": len(chunks),
                 "has_images": len(images_payload) > 0,
@@ -1596,10 +1903,17 @@ class DocumentService:
                 "vector": list(r.vector) if hasattr(r.vector, "__iter__") else r.vector,
                 "provider_name": r.provider_name,
                 "model_name": r.model_name,
+                "semantic_key": r.semantic_key,
+                "parent_chunk_id": r.parent_chunk_id,
+                "previous_chunk_id": r.previous_chunk_id,
+                "next_chunk_id": r.next_chunk_id,
+                "sequence_index": (r.payload or {}).get("sequence_index", idx),
+                "source_location": r.source_location.to_dict() if r.source_location else None,
                 "sanitized_content": r.sanitized_content,
+                "embedding_text": r.embedding_text,
                 "payload": r.payload,
             }
-            for r in records
+            for idx, r in enumerate(records)
         ]
         (doc_art_dir / "vectors.json").write_text(json.dumps(vectors_data, indent=2), encoding="utf-8")
         (doc_art_dir / "embeddings.json").write_text(json.dumps(vectors_data, indent=2), encoding="utf-8")
@@ -1657,12 +1971,22 @@ class DocumentService:
         semantic_chunks_dir = chunks_dir / "semantic_chunks"
         semantic_chunks_dir.mkdir(parents=True, exist_ok=True)
         for c_idx, c in enumerate(chunks, start=1):
+            lin = self._extract_chunk_lineage_fields(c, fallback_seq=c_idx - 1)
+            c_meta = getattr(c, "metadata", None)
+            sem_key = (getattr(c_meta, "semantic_key", None) if c_meta else None) or getattr(c, "semantic_key", None)
+            sec_path_str = " > ".join(getattr(c_meta, "section_path", []) or []) if c_meta else ""
+            c_type = getattr(c_meta, "chunk_type", None) if c_meta else None
             c_frontmatter = (
                 f"---\n"
                 f"chunk_id: {c.chunk_id}\n"
                 f"document_id: {doc_rec.document_id}\n"
-                f"parent_chunk_id: {getattr(c, 'parent_chunk_id', None)}\n"
-                f"semantic_key: {getattr(c, 'semantic_key', None)}\n"
+                f"chunk_type: {c_type}\n"
+                f"section_path: {sec_path_str}\n"
+                f"parent_chunk_id: {lin['parent_chunk_id']}\n"
+                f"previous_chunk_id: {lin['previous_chunk_id']}\n"
+                f"next_chunk_id: {lin['next_chunk_id']}\n"
+                f"sequence_index: {lin['sequence_index']}\n"
+                f"semantic_key: {sem_key}\n"
                 f"token_count: {len(c.sanitized_content.split())}\n"
                 f"---\n\n"
                 f"{c.sanitized_content}\n"
@@ -1723,6 +2047,68 @@ class DocumentService:
                 tmp_file.replace(manifest_file)
         except Exception:
             pass
+
+
+class StudioAuthorizedChunkStore:
+    """Tenant-, ACL-, document-, and deletion-enforced read-only chunk store backed by DocumentService."""
+
+    def __init__(
+        self,
+        service: DocumentService,
+        tenant_id: str,
+        allowed_document_ids: Optional[Any] = None,
+        allowed_acls: Optional[Any] = None,
+    ) -> None:
+        self._service = service
+        self._tenant_id = tenant_id
+        self._allowed_document_ids = set(allowed_document_ids) if allowed_document_ids is not None else None
+        self._allowed_acls = set(allowed_acls) if allowed_acls is not None else None
+
+    def _is_doc_authorized(self, doc_id: str, doc: Optional[StudioDocument]) -> bool:
+        if doc is None or getattr(doc, "tenant_id", None) != self._tenant_id:
+            return False
+        if self._allowed_document_ids is not None and doc_id not in self._allowed_document_ids:
+            return False
+        if self._allowed_acls is not None:
+            doc_acls = list((getattr(doc, "metadata", {}) or {}).get("acl") or [])
+            if doc_acls and not set(str(x) for x in doc_acls).intersection(self._allowed_acls):
+                return False
+        return True
+
+    def is_deleted(self, chunk_id: str) -> bool:
+        with self._service._lock:
+            docs = self._service._documents.get(self._tenant_id, {})
+            chunks_by_doc = self._service._chunks.get(self._tenant_id, {})
+            for did, doc_chunks in chunks_by_doc.items():
+                if any(c.chunk_id == chunk_id for c in doc_chunks):
+                    return did not in docs
+            return True
+
+    def get_chunk(self, chunk_id: str) -> Optional[SemanticChunk]:
+        if not chunk_id:
+            return None
+        with self._service._lock:
+            docs = self._service._documents.get(self._tenant_id, {})
+            chunks_by_doc = self._service._chunks.get(self._tenant_id, {})
+            for did, doc_chunks in chunks_by_doc.items():
+                doc = docs.get(did)
+                if not self._is_doc_authorized(did, doc):
+                    continue
+                for c in doc_chunks:
+                    if c.chunk_id == chunk_id:
+                        return copy.deepcopy(c)
+        return None
+
+    def get_document_chunks(self, document_id: str) -> List[SemanticChunk]:
+        if not document_id:
+            return []
+        with self._service._lock:
+            doc = self._service._documents.get(self._tenant_id, {}).get(document_id)
+            if not self._is_doc_authorized(document_id, doc):
+                return []
+            doc_chunks = list(self._service._chunks.get(self._tenant_id, {}).get(document_id, []))
+            doc_chunks.sort(key=lambda ch: getattr(getattr(ch, "lineage", None), "sequence_index", 0) or 0)
+            return [copy.deepcopy(c) for c in doc_chunks]
 
 
 # Global singleton instance for the studio app

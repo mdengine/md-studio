@@ -31,88 +31,93 @@ from md_generator.chat import (
     LocalLLMUnavailableError,
     EnterpriseProviderError,
 )
-from md_generator.context import ContextManager, AssembledContext
+from md_generator.context import (
+    AssembledContext,
+    ContextExpander,
+    ContextExpanderConfig,
+    ContextManager,
+    ParentExpansionMode,
+)
 from md_generator.retrieval import EnterpriseHybridRetriever
-from md_generator.security.policy import SecurityPolicy
 from md_generator.security.redactor import SecurityRedactor
 from services.document_service import document_service
+from services.redaction_utils import (
+    STUDIO_PII_PATTERNS,
+    create_studio_security_redactor,
+    redact_structure as _redact_structure,
+)
 from config import STORAGE_DIR
 import uuid
 
 logger = logging.getLogger("md-studio.chat")
 
-STUDIO_PII_PATTERNS = [
-    {
-        "name": "INDIAN_PAN",
-        "regex": r"(?<![A-Z0-9])[A-Z]{5}[0-9]{4}[A-Z](?![A-Z0-9])",
-        "replacement": "[REDACTED_PAN]",
-    },
-    {
-        "name": "AADHAAR_NUMBER",
-        "regex": r"\b\d{4}\s\d{4}\s\d{4}\b",
-        "replacement": "[REDACTED_AADHAAR]",
-    },
-    {
-        "name": "PHONE_NUMBER",
-        "regex": r"(?:\+?\d{1,3}[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b",
-        "replacement": "[MASKED_PHONE]",
-    },
-    {
-        "name": "JWT_TOKEN",
-        "regex": r"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b",
-        "replacement": "[REDACTED_JWT]",
-    },
-    {
-        "name": "GENERIC_API_KEY",
-        "regex": r"\b(?:sk-[A-Za-z0-9_-]{16,}|key-[A-Za-z0-9_-]{16,})\b",
-        "replacement": "[REDACTED_API_KEY]",
-    },
-    {
-        "name": "BEARER_TOKEN",
-        "regex": r"(?i)\bBearer\s+[A-Za-z0-9._-]{12,}",
-        "replacement": "Bearer [REDACTED_TOKEN]",
-    },
-    {
-        "name": "PASSWORD_ASSIGN",
-        "regex": r"(?i)\b(?:password|passwd|secret|api_key|token)\s*[:=]\s*[\'\"]?[^\s\'\",;]{4,}[\'\"]?",
-        "replacement": "secret=[REDACTED_PASSWORD]",
-    },
-]
 
+class _RedactingChunkStoreProxy:
+    """Redacts every chunk retrieved dynamically from chunk_store before ContextExpander uses it."""
 
-def create_studio_security_redactor() -> SecurityRedactor:
-    policy = SecurityPolicy(
-        enable_secret_redaction=True,
-        enable_credential_masking=True,
-        enable_pii_masking=True,
-        mask_financial_data=True,
-        custom_patterns=STUDIO_PII_PATTERNS,
-    )
-    return SecurityRedactor(policy=policy)
+    def __init__(self, inner_store: Any, redact_item_fn: Callable[[Any], Any]) -> None:
+        self._inner = inner_store
+        self._redact_item = redact_item_fn
 
+    def is_deleted(self, chunk_id: str) -> bool:
+        if hasattr(self._inner, "is_deleted"):
+            return bool(self._inner.is_deleted(chunk_id))
+        return False
 
-def _redact_structure(value: Any, redact_fn: Callable[[str], str]) -> Any:
-    """Recursively redacts sensitive strings inside dictionaries and sequences."""
-    if isinstance(value, str):
-        return redact_fn(value)
-    if isinstance(value, list):
-        return [_redact_structure(v, redact_fn) for v in value]
-    if isinstance(value, tuple):
-        return tuple(_redact_structure(v, redact_fn) for v in value)
-    if isinstance(value, dict):
-        return {k: _redact_structure(v, redact_fn) for k, v in value.items()}
-    return value
+    def get_chunk(self, chunk_id: str) -> Any:
+        item = (
+            self._inner.get_chunk(chunk_id)
+            if hasattr(self._inner, "get_chunk")
+            else (self._inner.get(chunk_id) if isinstance(self._inner, dict) else None)
+        )
+        return self._redact_item(item) if item is not None else None
+
+    def get_document_chunks(self, document_id: str) -> List[Any]:
+        if hasattr(self._inner, "get_document_chunks"):
+            return [self._redact_item(ch) for ch in (self._inner.get_document_chunks(document_id) or [])]
+        return []
 
 
 class RedactingContextManager(ContextManager):
-    """Wraps ContextManager to redact retrieved context, chunk metadata, and citations."""
+    """Wraps ContextManager to redact retrieved and expanded context, chunk metadata, and citations."""
 
     def __init__(self, redactor: SecurityRedactor, **kwargs: Any) -> None:
+        if "expander" not in kwargs or kwargs["expander"] is None:
+            kwargs["expander"] = ContextExpander(
+                config=ContextExpanderConfig(
+                    expand_parent=True,
+                    parent_mode=ParentExpansionMode.APPEND,
+                    expand_children=True,
+                    expand_prev_next=True,
+                    expand_section=True,
+                    expand_tables=True,
+                    expand_images=True,
+                    max_prev_next_per_chunk=1,
+                    max_expansion_depth=1,
+                    max_total_chunks=24,
+                )
+            )
         super().__init__(**kwargs)
         self.redactor = redactor
 
     def _redact_str(self, text: str) -> str:
         return self.redactor.redact(text).sanitized_content if text else ""
+
+    def _redact_chunk_metadata_obj(self, meta_obj: Any) -> None:
+        if meta_obj is None:
+            return
+        if isinstance(meta_obj, dict):
+            return
+        for attr in ("document_title", "section_title", "caption", "source_uri", "source_path", "filename"):
+            val = getattr(meta_obj, attr, None)
+            if isinstance(val, str) and val:
+                setattr(meta_obj, attr, self._redact_str(val))
+        sec_path = getattr(meta_obj, "section_path", None)
+        if isinstance(sec_path, list) and sec_path:
+            meta_obj.section_path = [self._redact_str(str(s)) for s in sec_path]
+        ocr_meta = getattr(meta_obj, "ocr_metadata", None)
+        if isinstance(ocr_meta, dict) and ocr_meta:
+            meta_obj.ocr_metadata = _redact_structure(ocr_meta, self._redact_str)
 
     def sanitize_assembled_context(self, assembled: AssembledContext) -> AssembledContext:
         if assembled.context_text:
@@ -132,8 +137,11 @@ class RedactingContextManager(ContextManager):
                     val = getattr(chk, attr, None)
                     if isinstance(val, str):
                         setattr(chk, attr, self._redact_str(val))
-                if hasattr(chk, "metadata") and isinstance(chk.metadata, dict):
-                    chk.metadata = _redact_structure(chk.metadata, self._redact_str)
+                if hasattr(chk, "metadata"):
+                    if isinstance(chk.metadata, dict):
+                        chk.metadata = _redact_structure(chk.metadata, self._redact_str)
+                    else:
+                        self._redact_chunk_metadata_obj(chk.metadata)
 
         for c in assembled.citations:
             if getattr(c, "preview_text", None):
@@ -142,8 +150,33 @@ class RedactingContextManager(ContextManager):
                 c.source_uri = self._redact_str(c.source_uri)
             if getattr(c, "source_path", None):
                 c.source_path = self._redact_str(c.source_path)
+            if getattr(c, "section", None):
+                c.section = self._redact_str(c.section)
+            if getattr(c, "custom_metadata", None):
+                c.custom_metadata = _redact_structure(c.custom_metadata, self._redact_str)
 
         return assembled
+
+    def _redact_item_in_place(self, item: Any) -> Any:
+        cloned = copy.deepcopy(item)
+        if isinstance(cloned, dict):
+            for key in ("content", "text", "sanitized_content", "page_content", "document_title", "section_title", "source_path"):
+                if isinstance(cloned.get(key), str):
+                    cloned[key] = self._redact_str(cloned[key])
+            if isinstance(cloned.get("metadata"), dict):
+                cloned["metadata"] = _redact_structure(cloned["metadata"], self._redact_str)
+            return cloned
+
+        for attr in ("sanitized_content", "content", "page_content", "document_title", "section_title"):
+            val = getattr(cloned, attr, None)
+            if isinstance(val, str):
+                setattr(cloned, attr, self._redact_str(val))
+        if hasattr(cloned, "metadata"):
+            if isinstance(cloned.metadata, dict):
+                cloned.metadata = _redact_structure(cloned.metadata, self._redact_str)
+            else:
+                self._redact_chunk_metadata_obj(cloned.metadata)
+        return cloned
 
     def assemble_context(
         self,
@@ -151,7 +184,19 @@ class RedactingContextManager(ContextManager):
         tenant_id: str,
         **kwargs: Any,
     ) -> AssembledContext:
-        assembled = super().assemble_context(retrieved_items=retrieved_items, tenant_id=tenant_id, **kwargs)
+        # Redact retrieved candidates and wrap any active chunk_store so dynamic
+        # neighbor/parent expansions are also redacted before CitationManager/prompt assembly.
+        safe_items = [self._redact_item_in_place(item) for item in (retrieved_items or [])]
+        raw_store = kwargs.pop("chunk_store", None)
+        if raw_store is None:
+            raw_store = self.chunk_store
+        safe_store = _RedactingChunkStoreProxy(raw_store, self._redact_item_in_place) if raw_store is not None else None
+        assembled = super().assemble_context(
+            retrieved_items=safe_items,
+            tenant_id=tenant_id,
+            chunk_store=safe_store,
+            **kwargs,
+        )
         return self.sanitize_assembled_context(assembled)
 
 
@@ -338,6 +383,7 @@ class ChatService:
                 top_k=8,
             )
 
+        tenant_chunk_store = document_service.get_tenant_chunk_store(tenant_id=tenant_id)
         return ChatManager(
             session_store=self.session_store,
             context_manager=self.context_manager,
@@ -345,6 +391,7 @@ class ChatService:
             extractive_provider=self._wrap_provider(self.extractive_provider),
             local_llm_provider=self._wrap_provider(self.local_llm_provider),
             enterprise_provider=self._wrap_provider(self.enterprise_provider),
+            chunk_store=tenant_chunk_store,
         )
 
     def _sanitize_persisted_session(
