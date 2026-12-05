@@ -24,6 +24,7 @@
       }
     }
   </script>
+  <link rel="stylesheet" href="/static/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="/static/css/studio.css">
 </head>
 <body class="bg-slate-950 text-slate-100 h-screen flex flex-col font-sans antialiased overflow-hidden">
@@ -65,38 +66,38 @@
     <aside class="sidebar w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0 h-full">
       <div class="p-4 space-y-1">
         <a href="/dashboard" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">📊</span>
+          <i class="fa-solid fa-chart-line w-4 text-center"></i>
           <span>Dashboard</span>
         </a>
         <a href="/documents" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">📁</span>
+          <i class="fa-solid fa-folder-open w-4 text-center"></i>
           <span>Documents & Batch</span>
         </a>
         <a href="/graph" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">🕸️</span>
+          <i class="fa-solid fa-diagram-project w-4 text-center"></i>
           <span>Knowledge Graph</span>
         </a>
         <a href="/chat" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium bg-indigo-600 text-white shadow-md">
-          <span class="text-base">💬</span>
+          <i class="fa-solid fa-comments w-4 text-center"></i>
           <span>AI Chat Engine</span>
         </a>
         <a href="/evaluation" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">⚖️</span>
+          <i class="fa-solid fa-scale-balanced w-4 text-center"></i>
           <span>Evaluation & Bench</span>
         </a>
         <a href="/tenants" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">🏢</span>
+          <i class="fa-solid fa-building-shield w-4 text-center"></i>
           <span>Tenants & Access</span>
         </a>
         <a href="/settings" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">⚙️</span>
+          <i class="fa-solid fa-gear w-4 text-center"></i>
           <span>Settings</span>
         </a>
       </div>
 
       <div class="p-4 border-t border-slate-800/80 text-xs text-slate-500 flex items-center justify-between">
         <span>Engine: v0.15.0</span>
-        <span class="text-emerald-400 flex items-center">● Ready</span>
+        <span class="text-emerald-400 flex items-center gap-1.5"><i class="fa-solid fa-circle text-[7px]"></i> Ready</span>
       </div>
     </aside>
 
@@ -105,9 +106,9 @@
       
       <!-- Floating Button to Reopen Sessions Panel when collapsed -->
       <button id="btn-floating-open-sessions" onclick="Studio.toggleChatSidebar()" class="hidden absolute left-0 top-1/2 -translate-y-1/2 bg-indigo-600 hover:bg-indigo-500 text-white px-2 py-3 rounded-r-xl shadow-2xl z-30 flex flex-col items-center space-y-1 text-xs font-semibold transition group border-t border-r border-b border-indigo-400/40" title="Open Sessions Panel (Restore Sidebar)">
-        <span class="text-sm">💬</span>
+        <i class="fa-solid fa-comments text-sm"></i>
         <span class="text-[9px] tracking-tighter uppercase font-mono">Sessions</span>
-        <span class="text-xs">⮞</span>
+        <i class="fa-solid fa-angles-right text-xs"></i>
       </button>
 
       <!-- Collapsible Chat Sessions Sidebar (Side-by-Side Panel) -->
@@ -117,15 +118,15 @@
         <div class="p-4 border-b border-slate-800 space-y-3 shrink-0">
           <div class="flex items-center justify-between">
             <div class="flex items-center space-x-2">
-              <span class="text-xs font-bold uppercase tracking-wider text-slate-200">💬 Sessions</span>
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-200 flex items-center space-x-1.5"><i class="fa-solid fa-comments text-indigo-400"></i><span>Sessions</span></span>
               <span id="sessions-count-badge" class="text-[10px] bg-slate-800 text-indigo-300 border border-slate-700 px-2 py-0.5 rounded-full font-mono font-medium">0</span>
             </div>
             <div class="flex items-center space-x-1">
               <button onclick="Studio.newChatSession()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold px-2.5 py-1 rounded-md shadow-sm transition flex items-center space-x-1" title="Start a fresh chat conversation">
-                <span>+ New</span>
+                <i class="fa-solid fa-plus text-[10px]"></i><span>New</span>
               </button>
               <button onclick="Studio.toggleChatSidebar()" class="text-slate-400 hover:text-white hover:bg-slate-800 p-1.5 rounded-md text-xs transition border border-transparent hover:border-slate-700" title="Collapse Sessions Panel (Hide Sidebar)">
-                <span>⮜</span>
+                <i class="fa-solid fa-angles-left"></i>
               </button>
             </div>
           </div>
@@ -133,7 +134,7 @@
           <!-- Session Search / Filter Input -->
           <div class="relative">
             <input type="text" id="sessions-filter-input" placeholder="Filter conversations..." oninput="Studio.filterSessions(this.value)" class="w-full bg-slate-950 border border-slate-800 rounded-lg pl-3 pr-7 py-1.5 text-[11px] text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-indigo-500">
-            <span class="absolute right-2 top-2 text-[10px] text-slate-500 pointer-events-none">🔍</span>
+            <span class="absolute right-2.5 top-2 text-[10px] text-slate-500 pointer-events-none"><i class="fa-solid fa-magnifying-glass"></i></span>
           </div>
         </div>
 
@@ -161,13 +162,13 @@
           <div class="flex items-center space-x-3">
             <!-- Sidebar Open/Close Toggle Button -->
             <button onclick="Studio.toggleChatSidebar()" id="btn-toggle-sessions" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 shadow-sm transition" title="Toggle Sessions Sidebar (Collapse/Expand)">
-              <span id="toggle-sessions-icon">⮜</span>
+              <span id="toggle-sessions-icon"><i class="fa-solid fa-angles-left"></i></span>
               <span id="toggle-sessions-text">Sessions</span>
               <span id="toggle-sessions-count" class="text-[10px] bg-indigo-950 text-indigo-300 border border-indigo-800 px-1.5 py-0.5 rounded-full font-mono">0</span>
             </button>
 
             <button onclick="Studio.newChatSession()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold px-2.5 py-1.5 rounded-lg shadow-sm transition flex items-center space-x-1" title="Start a fresh chat conversation">
-              <span>+ New</span>
+              <i class="fa-solid fa-plus text-[10px]"></i><span>New</span>
             </button>
 
             <div class="h-4 w-px bg-slate-800"></div>
@@ -180,13 +181,13 @@
                   New Conversation
                 </span>
                 <button id="btn-edit-session-title" onclick="Studio.startEditHeaderTitle()" class="text-slate-400 hover:text-indigo-300 hover:bg-slate-800 px-1.5 py-1 rounded-md text-[11px] transition border border-transparent hover:border-slate-700" title="Edit session title">
-                  ✏️
+                  <i class="fa-solid fa-pen-to-square"></i>
                 </button>
               </div>
               <div id="active-session-title-editor" class="hidden flex items-center space-x-1">
                 <input type="text" id="active-session-title-input" maxlength="120" onkeydown="if(event.key==='Enter'){event.preventDefault();Studio.saveHeaderTitle();}else if(event.key==='Escape'){Studio.cancelHeaderTitle();}" class="bg-slate-950 border border-indigo-500 text-slate-100 rounded-md px-2 py-1 text-[11px] w-44 focus:outline-none focus:ring-1 focus:ring-indigo-400" placeholder="Enter session title...">
-                <button onclick="Studio.saveHeaderTitle()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-semibold px-2 py-1 rounded-md transition" title="Save title">✓</button>
-                <button onclick="Studio.cancelHeaderTitle()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] px-2 py-1 rounded-md transition" title="Cancel">✕</button>
+                <button onclick="Studio.saveHeaderTitle()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-semibold px-2 py-1 rounded-md transition" title="Save title"><i class="fa-solid fa-check"></i></button>
+                <button onclick="Studio.cancelHeaderTitle()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] px-2 py-1 rounded-md transition" title="Cancel"><i class="fa-solid fa-xmark"></i></button>
               </div>
             </div>
           </div>
@@ -195,11 +196,11 @@
           <div class="flex items-center space-x-1.5 text-xs">
             <span class="text-slate-400 text-[11px] font-medium">Scope:</span>
             <select id="chat-doc-scope" onchange="Studio.onScopeChange(this.value)" class="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 max-w-[220px] truncate transition">
-              <option value="">🌐 All Documents (Global RAG)</option>
+              <option value="">All Documents (Global RAG)</option>
             </select>
-            <span id="chat-scope-lock-badge" class="hidden inline-flex items-center space-x-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-950/70 text-amber-300 border border-amber-700/60 shrink-0" title="Scope is locked once chat starts. Click + New to use a different scope.">
-              <span>🔒</span>
-              <span>Locked</span>
+            <span id="chat-scope-lock-badge" class="hidden inline-flex items-center space-x-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-950/80 text-amber-300 border border-amber-700/70 shrink-0" title="Scope is locked once chat starts. Click + New to use a different scope.">
+              <i class="fa-solid fa-lock text-[9px]"></i>
+              <span>Scope Locked</span>
             </span>
           </div>
 
@@ -245,20 +246,20 @@
               <div class="pt-2 border-t border-slate-800">
                 <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Quick Test Queries:</div>
                 <div class="flex flex-wrap gap-1.5">
-                  <button onclick="Studio.sendQuickPrompt('Explain Java thread lifecycle and synchronization mechanisms.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                    🧵 Thread lifecycle & sync
+                  <button onclick="Studio.sendQuickPrompt('Explain Java thread lifecycle and synchronization mechanisms.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px] inline-flex items-center gap-1.5">
+                    <i class="fa-solid fa-microchip text-indigo-400"></i><span>Thread lifecycle & sync</span>
                   </button>
-                  <button onclick="Studio.sendQuickPrompt('What are the asymptotic time complexities of quicksort and mergesort?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                    ⚡ Quicksort vs Mergesort
+                  <button onclick="Studio.sendQuickPrompt('What are the asymptotic time complexities of quicksort and mergesort?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px] inline-flex items-center gap-1.5">
+                    <i class="fa-solid fa-bolt text-amber-400"></i><span>Quicksort vs Mergesort</span>
                   </button>
-                  <button onclick="Studio.sendQuickPrompt('How does garbage collection work in the JVM and what are generational heaps?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                    🗑️ JVM Garbage collection
+                  <button onclick="Studio.sendQuickPrompt('How does garbage collection work in the JVM and what are generational heaps?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px] inline-flex items-center gap-1.5">
+                    <i class="fa-solid fa-recycle text-emerald-400"></i><span>JVM Garbage collection</span>
                   </button>
-                  <button onclick="Studio.sendQuickPrompt('Explain binary search trees and balanced red-black tree invariants.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                    🌳 Red-black tree invariants
+                  <button onclick="Studio.sendQuickPrompt('Explain binary search trees and balanced red-black tree invariants.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px] inline-flex items-center gap-1.5">
+                    <i class="fa-solid fa-sitemap text-sky-400"></i><span>Red-black tree invariants</span>
                   </button>
-                  <button onclick="Studio.sendQuickPrompt('What are the differences between interfaces and abstract classes in Java?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                    ☕ Interfaces vs Abstract classes
+                  <button onclick="Studio.sendQuickPrompt('What are the differences between interfaces and abstract classes in Java?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px] inline-flex items-center gap-1.5">
+                    <i class="fa-solid fa-cubes text-orange-400"></i><span>Interfaces vs Abstract classes</span>
                   </button>
                 </div>
               </div>
@@ -297,7 +298,7 @@
           <h3 id="cit-modal-title" class="text-base font-bold text-white truncate">Document Title</h3>
           <p id="cit-modal-subtitle" class="text-[11px] text-slate-400 font-mono truncate">Chunk ID • Hierarchy</p>
         </div>
-        <button onclick="Studio.closeCitationModal()" class="text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition shrink-0">✕ Close</button>
+        <button onclick="Studio.closeCitationModal()" class="text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition shrink-0 inline-flex items-center gap-1"><i class="fa-solid fa-xmark"></i> Close</button>
       </div>
 
       <!-- Modal Scrollable Body -->
@@ -318,7 +319,7 @@
     <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <h3 class="text-base font-semibold text-white">Create New Tenant Context</h3>
-        <button onclick="Studio.closeCreateTenantModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+        <button onclick="Studio.closeCreateTenantModal()" class="text-slate-400 hover:text-white text-sm"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="space-y-3 text-xs">
         <div>
@@ -349,7 +350,7 @@
     </div>
   </div>
 
-  <script src="/static/js/studio.js"></script>
+  <script src="/static/js/studio.js?v=20261205-4"></script>
   <script>
     document.addEventListener("DOMContentLoaded", async () => {
       await Studio.init();

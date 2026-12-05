@@ -29,6 +29,7 @@
       }
     }
   </script>
+  <link rel="stylesheet" href="/static/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="/static/css/studio.css">
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans antialiased">
@@ -70,38 +71,38 @@
     <aside class="sidebar w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0">
       <div class="p-4 space-y-1">
         <a href="/dashboard" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium bg-indigo-600 text-white shadow-md">
-          <span class="text-base">📊</span>
+          <i class="fa-solid fa-chart-line w-4 text-center"></i>
           <span>Dashboard</span>
         </a>
         <a href="/documents" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">📁</span>
+          <i class="fa-solid fa-folder-open w-4 text-center"></i>
           <span>Documents & Batch</span>
         </a>
         <a href="/graph" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">🕸️</span>
+          <i class="fa-solid fa-diagram-project w-4 text-center"></i>
           <span>Knowledge Graph</span>
         </a>
         <a href="/chat" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">💬</span>
+          <i class="fa-solid fa-comments w-4 text-center"></i>
           <span>AI Chat Engine</span>
         </a>
         <a href="/evaluation" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">⚖️</span>
+          <i class="fa-solid fa-scale-balanced w-4 text-center"></i>
           <span>Evaluation & Bench</span>
         </a>
         <a href="/tenants" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">🏢</span>
+          <i class="fa-solid fa-building-shield w-4 text-center"></i>
           <span>Tenants & Access</span>
         </a>
         <a href="/settings" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">⚙️</span>
+          <i class="fa-solid fa-gear w-4 text-center"></i>
           <span>Settings</span>
         </a>
       </div>
 
       <div class="p-4 border-t border-slate-800/80 text-xs text-slate-500 flex items-center justify-between">
         <span>Engine: v0.15.0</span>
-        <span class="text-emerald-400 flex items-center">● Ready</span>
+        <span class="text-emerald-400 flex items-center gap-1.5"><i class="fa-solid fa-circle text-[7px]"></i> Ready</span>
       </div>
     </aside>
 
@@ -111,16 +112,27 @@
       <!-- Page Header -->
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800/80 pb-6">
         <div>
-          <h1 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
+          <h1 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2.5">
+            <i class="fa-solid fa-chart-line text-indigo-400 text-xl"></i>
             <span>Executive System Dashboard</span>
+            <span id="dashboard-loading-indicator" class="hidden inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-indigo-950/90 text-indigo-300 border border-indigo-700/70">
+              <i class="fa-solid fa-spinner fa-spin"></i>
+              <span>Loading telemetry...</span>
+            </span>
           </h1>
           <p class="text-sm text-slate-400 mt-1">Real-time status of document pipelines, semantic chunks, tables, and topological knowledge graph.</p>
         </div>
         <div class="flex items-center space-x-3">
+          <button onclick="Studio.loadDashboardStats()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold px-3.5 py-2 rounded-lg shadow-sm flex items-center space-x-1.5 transition" title="Refresh live metrics from backend">
+            <i class="fa-solid fa-rotate"></i>
+            <span>Refresh</span>
+          </button>
           <a href="/documents" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm flex items-center space-x-1.5 transition">
-            <span>+ Ingest Documents</span>
+            <i class="fa-solid fa-plus"></i>
+            <span>Ingest Documents</span>
           </a>
-          <a href="/chat" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold px-4 py-2 rounded-lg shadow-sm transition">
+          <a href="/chat" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold px-4 py-2 rounded-lg shadow-sm flex items-center space-x-1.5 transition">
+            <i class="fa-solid fa-comments"></i>
             <span>Start Chat Turn</span>
           </a>
         </div>
@@ -131,37 +143,37 @@
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm">
           <div class="flex items-center justify-between text-slate-400 text-xs font-medium uppercase tracking-wider">
             <span>Ingested Documents</span>
-            <span class="text-base text-indigo-400">📁</span>
+            <span class="text-base text-indigo-400"><i class="fa-solid fa-folder-open"></i></span>
           </div>
-          <div class="text-3xl font-extrabold text-white mt-2" id="metric-docs">-</div>
-          <div class="text-xs text-slate-400 mt-1" id="metric-chunks">- Semantic Chunks</div>
+          <div class="text-3xl font-extrabold text-white mt-2" id="metric-docs"><i class="fa-solid fa-spinner fa-spin text-indigo-400 text-xl"></i></div>
+          <div class="text-xs text-slate-400 mt-1" id="metric-chunks">Loading Semantic Chunks...</div>
         </div>
 
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm">
           <div class="flex items-center justify-between text-slate-400 text-xs font-medium uppercase tracking-wider">
             <span>Extracted Tables</span>
-            <span class="text-base text-indigo-400">📊</span>
+            <span class="text-base text-indigo-400"><i class="fa-solid fa-table"></i></span>
           </div>
-          <div class="text-3xl font-extrabold text-white mt-2" id="metric-tables">-</div>
+          <div class="text-3xl font-extrabold text-white mt-2" id="metric-tables"><i class="fa-solid fa-spinner fa-spin text-indigo-400 text-xl"></i></div>
           <div class="text-xs text-slate-400 mt-1">Preserved Structured Rows & Columns</div>
         </div>
 
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm">
           <div class="flex items-center justify-between text-slate-400 text-xs font-medium uppercase tracking-wider">
             <span>OCR Images & Operations</span>
-            <span class="text-base text-indigo-400">🖼️</span>
+            <span class="text-base text-indigo-400"><i class="fa-solid fa-images"></i></span>
           </div>
-          <div class="text-3xl font-extrabold text-white mt-2" id="metric-images">-</div>
-          <div class="text-xs text-slate-400 mt-1" id="metric-ocr">- OCR Invocations</div>
+          <div class="text-3xl font-extrabold text-white mt-2" id="metric-images"><i class="fa-solid fa-spinner fa-spin text-indigo-400 text-xl"></i></div>
+          <div class="text-xs text-slate-400 mt-1" id="metric-ocr">Loading OCR Operations...</div>
         </div>
 
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm">
           <div class="flex items-center justify-between text-slate-400 text-xs font-medium uppercase tracking-wider">
             <span>Knowledge Graph Nodes</span>
-            <span class="text-base text-indigo-400">🕸️</span>
+            <span class="text-base text-indigo-400"><i class="fa-solid fa-diagram-project"></i></span>
           </div>
-          <div class="text-3xl font-extrabold text-white mt-2" id="metric-nodes">-</div>
-          <div class="text-xs text-slate-400 mt-1" id="metric-edges">- Topological Edges</div>
+          <div class="text-3xl font-extrabold text-white mt-2" id="metric-nodes"><i class="fa-solid fa-spinner fa-spin text-indigo-400 text-xl"></i></div>
+          <div class="text-xs text-slate-400 mt-1" id="metric-edges">Loading Topological Edges...</div>
         </div>
       </div>
 
@@ -243,7 +255,7 @@
     <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <h3 class="text-base font-semibold text-white">Create New Tenant Context</h3>
-        <button onclick="Studio.closeCreateTenantModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+        <button onclick="Studio.closeCreateTenantModal()" class="text-slate-400 hover:text-white text-sm"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="space-y-3 text-xs">
         <div>
@@ -274,7 +286,7 @@
     </div>
   </div>
 
-  <script src="/static/js/studio.js"></script>
+  <script src="/static/js/studio.js?v=20261205-4"></script>
   <script>
     document.addEventListener("DOMContentLoaded", async () => {
       await Studio.init();

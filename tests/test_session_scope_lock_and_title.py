@@ -231,10 +231,19 @@ def test_session_scope_locks_after_start_and_titles_auto_and_editable(client: Te
     client.delete(f"/api/documents/{doc_alpha}", headers=headers)
     client.delete(f"/api/documents/{doc_beta}", headers=headers)
 
-    # 6. Verify frontend /chat HTML and /static/js/studio.js include scope lock & title edit controls
+    # 6. Verify frontend /chat HTML, local Font Awesome assets, and /static/js/studio.js
     html = client.get("/chat", headers=headers).text
     assert 'id="chat-scope-lock-badge"' in html
     assert 'id="active-session-title-editor"' in html
+    assert "/static/fontawesome/css/all.min.css" in html
+    assert "fa-solid fa-lock" in html
+    for page in ("/dashboard", "/documents", "/graph", "/evaluation", "/tenants", "/settings"):
+        assert "/static/fontawesome/css/all.min.css" in client.get(page, headers=headers).text
+    dash_html = client.get("/dashboard", headers=headers).text
+    assert 'id="dashboard-loading-indicator"' in dash_html
+    assert "fa-spinner fa-spin" in dash_html
+    assert client.get("/static/fontawesome/css/all.min.css").status_code == 200
+    assert client.get("/static/fontawesome/webfonts/fa-solid-900.woff2").status_code == 200
     js = client.get("/static/js/studio.js").text
     assert "applyActiveSessionHeader" in js
     assert "startEditHeaderTitle" in js

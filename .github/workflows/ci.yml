@@ -68,7 +68,7 @@ jobs:
 
       - name: Run Studio Test Suite Inside Linux Container
         run: |
-          docker run --rm enterprise-md-studio:ci python -m pytest tests/test_p0_pii_redaction.py tests/test_p0_process_crash_recovery.py tests/test_p0_cold_start_recovery.py -v
+          docker run --rm -e STUDIO_ENV=test enterprise-md-studio:ci python -m pytest tests/test_p0_pii_redaction.py tests/test_p0_process_crash_recovery.py tests/test_p0_cold_start_recovery.py -v
 
       - name: Verify Non-Root UID and Production Healthcheck
         run: |

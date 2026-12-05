@@ -56,9 +56,9 @@ const Studio = {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => {
         if (btn) {
-          const original = btn.innerText;
-          btn.innerText = "✓ Copied!";
-          setTimeout(() => { btn.innerText = original; }, 1800);
+          const original = btn.innerHTML;
+          btn.innerHTML = '<i class="fa-solid fa-check mr-1"></i>Copied!';
+          setTimeout(() => { btn.innerHTML = original; }, 1800);
         }
       }).catch(() => {
         this.fallbackCopy(text, btn);
@@ -76,9 +76,9 @@ const Studio = {
     try {
       document.execCommand("copy");
       if (btn) {
-        const original = btn.innerText;
-        btn.innerText = "✓ Copied!";
-        setTimeout(() => { btn.innerText = original; }, 1800);
+        const original = btn.innerHTML;
+        btn.innerHTML = '<i class="fa-solid fa-check mr-1"></i>Copied!';
+        setTimeout(() => { btn.innerHTML = original; }, 1800);
       }
     } catch (e) {
       console.warn("Copy failed:", e);
@@ -209,13 +209,25 @@ const Studio = {
   // 1. Dashboard View Logic
   // ==========================================
   async loadDashboardStats() {
+    const loader = document.getElementById("dashboard-loading-indicator");
+    const metricIds = ["metric-docs", "metric-tables", "metric-images", "metric-nodes"];
+    const setHtml = (id, html) => {
+      const el = document.getElementById(id);
+      if (el) el.innerHTML = html;
+    };
+    const setVal = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.innerText = val;
+    };
+
+    if (loader) loader.classList.remove("hidden");
+    metricIds.forEach(id => setHtml(id, '<i class="fa-solid fa-spinner fa-spin text-indigo-400 text-xl"></i>'));
+    setVal("metric-chunks", "Loading Semantic Chunks...");
+    setVal("metric-ocr", "Loading OCR Operations...");
+    setVal("metric-edges", "Loading Topological Edges...");
+
     try {
       const data = await this.api("/api/dashboard/stats");
-      const setVal = (id, val) => {
-        const el = document.getElementById(id);
-        if (el) el.innerText = val;
-      };
-
       setVal("metric-docs", data.documents.total_documents);
       setVal("metric-chunks", `${data.documents.total_chunks} Semantic Chunks`);
       setVal("metric-tables", data.documents.total_tables);
@@ -225,6 +237,12 @@ const Studio = {
       setVal("metric-edges", `${data.knowledge_graph.total_edges} Topological Edges`);
     } catch (e) {
       console.warn("Failed to load dashboard stats:", e);
+      metricIds.forEach(id => setVal(id, "-"));
+      setVal("metric-chunks", "Failed to load");
+      setVal("metric-ocr", "Failed to load");
+      setVal("metric-edges", "Failed to load");
+    } finally {
+      if (loader) loader.classList.add("hidden");
     }
   },
 
@@ -272,23 +290,23 @@ const Studio = {
               <span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-950 text-emerald-400 border border-emerald-800">${d.status}</span>
             </td>
             <td class="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
-              <button onclick="window.location.href='/graph?doc_id=' + encodeURIComponent('${d.document_id}') + '&doc_name=' + encodeURIComponent('${this.escapeHtml(d.filename)}')" class="px-2.5 py-1 bg-purple-950/80 hover:bg-purple-900 text-purple-300 border border-purple-700/60 rounded text-[11px] font-medium transition" title="View Document Graph & Chunks">
-                🕸️ Graph
+              <button onclick="window.location.href='/graph?doc_id=' + encodeURIComponent('${d.document_id}') + '&doc_name=' + encodeURIComponent('${this.escapeHtml(d.filename)}')" class="px-2.5 py-1 bg-purple-950/80 hover:bg-purple-900 text-purple-300 border border-purple-700/60 rounded text-[11px] font-medium transition inline-flex items-center gap-1" title="View Document Graph & Chunks">
+                <i class="fa-solid fa-diagram-project"></i> Graph
               </button>
-              <button onclick="Studio.viewDocumentArtifacts('${d.document_id}', '${this.escapeHtml(d.filename)}')" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[11px] font-medium shadow-sm transition">
-                📦 Artifacts
+              <button onclick="Studio.viewDocumentArtifacts('${d.document_id}', '${this.escapeHtml(d.filename)}')" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[11px] font-medium shadow-sm transition inline-flex items-center gap-1">
+                <i class="fa-solid fa-box-archive"></i> Artifacts
               </button>
-              <button onclick="Studio.viewStepLogs('${d.document_id}')" class="px-2.5 py-1 bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/60 rounded text-[11px] font-medium transition">
-                ⚡ Step Logs
+              <button onclick="Studio.viewStepLogs('${d.document_id}')" class="px-2.5 py-1 bg-indigo-950/80 hover:bg-indigo-900 text-indigo-300 border border-indigo-700/60 rounded text-[11px] font-medium transition inline-flex items-center gap-1">
+                <i class="fa-solid fa-bolt"></i> Step Logs
               </button>
               <button onclick="Studio.viewDocumentDetails('${d.document_id}')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[11px] transition">
                 Inspect
               </button>
               <button onclick="Studio.downloadDocument('${d.document_id}')" class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-[11px] transition" title="Download content">
-                ⬇
+                <i class="fa-solid fa-download"></i>
               </button>
-              <button onclick="Studio.deleteDocument('${d.document_id}')" class="px-2 py-1 bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-800/60 rounded text-[11px] transition">
-                ✕
+              <button onclick="Studio.deleteDocument('${d.document_id}')" class="px-2 py-1 bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-800/60 rounded text-[11px] transition" title="Delete document">
+                <i class="fa-solid fa-xmark"></i>
               </button>
             </td>
           </tr>
@@ -330,7 +348,7 @@ const Studio = {
             <span class="text-slate-200 font-medium">${this.escapeHtml(f.name)}</span>
             <span class="text-slate-500 text-[11px]">(${this.formatBytes(f.size)})</span>
           </div>
-          <button onclick="Studio.removeQueuedFile(${idx})" class="text-slate-500 hover:text-rose-400 font-bold px-1.5">✕</button>
+          <button onclick="Studio.removeQueuedFile(${idx})" class="text-slate-500 hover:text-rose-400 font-bold px-1.5" title="Remove file"><i class="fa-solid fa-xmark"></i></button>
         </div>
       `;
     }).join("");
@@ -365,10 +383,10 @@ const Studio = {
       const name = stepNames[s - 1];
       if (completedSteps.includes(s) || (activeStepNumber > 0 && s < activeStepNumber)) {
         chip.className = "p-2 rounded border border-emerald-700 bg-emerald-950/60 text-emerald-300 font-semibold transition";
-        chip.innerText = `✓ ${s}. ${name}`;
+        chip.innerHTML = `<i class="fa-solid fa-check mr-1"></i>${s}. ${name}`;
       } else if (s === activeStepNumber) {
         chip.className = "p-2 rounded border border-indigo-500 bg-indigo-950/80 text-indigo-200 font-bold animate-pulse transition shadow";
-        chip.innerText = `⚡ ${s}. ${name}`;
+        chip.innerHTML = `<i class="fa-solid fa-bolt mr-1"></i>${s}. ${name}`;
       } else {
         chip.className = "p-2 rounded border border-slate-800 bg-slate-950/40 text-slate-500 font-medium transition";
         chip.innerText = `${s}. ${name}`;
@@ -470,8 +488,8 @@ const Studio = {
           }
 
           logConsole.innerHTML += `
-            <div class="text-emerald-400 font-semibold pl-3 text-xs mt-1">
-              ✓ Successfully Ingested: ${doc.chunks_count || 0} chunks, ${doc.tables_count || 0} tables, ${doc.images_count || 0} images
+            <div class="text-emerald-400 font-semibold pl-3 text-xs mt-1 flex items-center gap-1.5">
+              <i class="fa-solid fa-circle-check"></i><span>Successfully Ingested: ${doc.chunks_count || 0} chunks, ${doc.tables_count || 0} tables, ${doc.images_count || 0} images</span>
             </div>
           `;
           logConsole.scrollTop = logConsole.scrollHeight;
@@ -480,8 +498,8 @@ const Studio = {
         failed++;
         if (logConsole) {
           logConsole.innerHTML += `
-            <div class="text-rose-400 font-semibold pl-3 text-xs mt-1">
-              ✗ Failed to ingest "${this.escapeHtml(f.name)}": ${this.escapeHtml(err.message)}
+            <div class="text-rose-400 font-semibold pl-3 text-xs mt-1 flex items-center gap-1.5">
+              <i class="fa-solid fa-circle-xmark"></i><span>Failed to ingest "${this.escapeHtml(f.name)}": ${this.escapeHtml(err.message)}</span>
             </div>
           `;
           logConsole.scrollTop = logConsole.scrollHeight;
@@ -652,9 +670,9 @@ const Studio = {
       const pathTextEl = document.getElementById("artifacts-modal-path-text");
       if (pathTextEl) {
         if (data.artifact_directory) {
-          pathTextEl.innerText = `📁 Persisted on Disk: ${data.artifact_directory}`;
+          pathTextEl.innerText = `Persisted on Disk: ${data.artifact_directory}`;
         } else {
-          pathTextEl.innerText = `📁 Persisted in Memory/Storage Index`;
+          pathTextEl.innerText = `Persisted in Memory/Storage Index`;
         }
       }
 
@@ -845,9 +863,10 @@ const Studio = {
             </div>
             <div class="flex items-center space-x-2">
               <span class="bg-indigo-950 text-indigo-300 border border-indigo-800 px-2 py-0.5 rounded text-[10px] font-mono">${kg.total_entities || 0} Entities | ${kg.total_relations || 0} Relations</span>
-              <button onclick="window.location.href='/graph?doc_id=' + encodeURIComponent('${docId}') + '&doc_name=' + encodeURIComponent('${this.escapeHtml(docFilename)}')" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[11px] font-semibold transition flex items-center space-x-1 shadow-sm">
-                <span>🕸️ Open in Graph Explorer</span>
-                <span>→</span>
+              <button onclick="window.location.href='/graph?doc_id=' + encodeURIComponent('${docId}') + '&doc_name=' + encodeURIComponent('${this.escapeHtml(docFilename)}')" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-[11px] font-semibold transition flex items-center space-x-1.5 shadow-sm">
+                <i class="fa-solid fa-diagram-project"></i>
+                <span>Open in Graph Explorer</span>
+                <i class="fa-solid fa-arrow-right text-[10px]"></i>
               </button>
             </div>
           </div>
@@ -1020,13 +1039,13 @@ const Studio = {
     const hint = document.getElementById("canvas-view-hint");
 
     if (mode === "neo4j") {
-      if (title) title.innerHTML = "🕸️ Interactive Neo4j Topology Network";
+      if (title) title.innerHTML = '<i class="fa-solid fa-diagram-project text-indigo-400"></i> Interactive Neo4j Topology Network';
       if (hint) hint.innerText = "Drag nodes • Scroll to zoom • Click node to inspect linkages";
     } else if (mode === "linkage") {
-      if (title) title.innerHTML = "🌳 Structural Linkage Pipeline Hierarchy";
-      if (hint) hint.innerText = "Hierarchical traceability: Documents ➔ Sections ➔ Chunks ➔ Tables & Entities";
+      if (title) title.innerHTML = '<i class="fa-solid fa-sitemap text-indigo-400"></i> Structural Linkage Pipeline Hierarchy';
+      if (hint) hint.innerText = "Hierarchical traceability: Documents → Sections → Chunks → Tables & Entities";
     } else {
-      if (title) title.innerHTML = "📋 Topological Node Inventory Grid";
+      if (title) title.innerHTML = '<i class="fa-solid fa-table-cells-large text-indigo-400"></i> Topological Node Inventory Grid';
       if (hint) hint.innerText = "Card overview of all indexed graph entities & properties";
     }
 
@@ -1057,7 +1076,7 @@ const Studio = {
       const docs = docsData.documents || [];
       if (docSelect) {
         docSelect.innerHTML = `<option value="">All Documents (Global Graph)</option>` +
-          docs.map(d => `<option value="${d.document_id}">📄 ${this.escapeHtml(d.filename)}</option>`).join("");
+          docs.map(d => `<option value="${d.document_id}">${this.escapeHtml(d.filename)}</option>`).join("");
       }
 
       // 2. Check URL search query parameters (e.g. ?doc_id=...&doc_name=...)
@@ -1111,7 +1130,7 @@ const Studio = {
       this.state.filteredGraphNodes = [...this.state.allGraphNodes];
       this.state.filteredGraphEdges = [...this.state.allGraphEdges];
 
-      const name = docName || (docSelect?.selectedOptions?.[0]?.text?.replace(/^📄\s*/, '')) || docId;
+      const name = docName || (docSelect?.selectedOptions?.[0]?.text) || docId;
       if (summaryText) {
         if (docId) {
           summaryText.innerText = `Document Subgraph: Showing ${subgraph.nodes.length} nodes and ${subgraph.edges.length} relations for "${name}"`;
@@ -1210,13 +1229,13 @@ const Studio = {
 
   getNodeIcon(type) {
     switch ((type || "").toLowerCase()) {
-      case "document": return "📄";
-      case "section": return "📑";
-      case "chunk": return "🧩";
-      case "table": return "📊";
+      case "document": return "\uf15c";
+      case "section": return "\uf02e";
+      case "chunk": return "\uf12e";
+      case "table": return "\uf0ce";
       case "entity":
-      case "concept": return "💡";
-      default: return "⚪";
+      case "concept": return "\uf0eb";
+      default: return "\uf111";
     }
   },
 
@@ -1300,7 +1319,7 @@ const Studio = {
     this.state.d3Simulation = simulation;
     this.state.physicsFrozen = false;
     const btnPhys = document.getElementById("btn-toggle-physics");
-    if (btnPhys) btnPhys.innerText = "⏸ Freeze";
+    if (btnPhys) btnPhys.innerHTML = '<i class="fa-solid fa-pause"></i><span>Freeze</span>';
 
     // 1. Draw Links
     const link = d3.select("#neo4j-links-layer")
@@ -1370,10 +1389,13 @@ const Studio = {
       .attr("stroke-width", d => d.id === this.state.selectedNodeId ? 3.5 : 2)
       .attr("filter", d => d.id === this.state.selectedNodeId ? "url(#glow-effect)" : null);
 
-    // Node icon
+    // Node icon (Font Awesome 6 Free Solid glyphs inside SVG)
     node.append("text")
       .attr("text-anchor", "middle")
       .attr("dy", "4")
+      .attr("font-family", "'Font Awesome 6 Free'")
+      .attr("font-weight", "900")
+      .attr("fill", "#ffffff")
       .attr("font-size", d => d.entity_type === "document" ? "12px" : "10px")
       .attr("pointer-events", "none")
       .text(d => this.getNodeIcon(d.entity_type));
@@ -1511,18 +1533,18 @@ const Studio = {
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
           <div class="flex items-center justify-between border-b border-slate-800/80 pb-2">
             <div class="flex items-center space-x-2">
-              <span class="text-lg">📄</span>
+              <span class="text-base text-indigo-400"><i class="fa-solid fa-file-lines"></i></span>
               <div>
                 <span class="font-bold text-white text-xs">${this.escapeHtml(d.name)}</span>
                 <span class="text-[10px] font-mono text-slate-400 ml-2">${d.node_id.slice(0, 16)}</span>
               </div>
             </div>
-            <button onclick="Studio.selectGraphNode('${d.node_id}')" class="px-2 py-1 text-[11px] rounded bg-indigo-950 hover:bg-indigo-900 text-indigo-300 border border-indigo-800 transition">
-              Inspect Root Node ➔
+            <button onclick="Studio.selectGraphNode('${d.node_id}')" class="px-2 py-1 text-[11px] rounded bg-indigo-950 hover:bg-indigo-900 text-indigo-300 border border-indigo-800 transition inline-flex items-center gap-1">
+              <span>Inspect Root Node</span> <i class="fa-solid fa-arrow-right text-[10px]"></i>
             </button>
           </div>
 
-          <!-- Flow Pipeline: Document ➔ Chunks ➔ Extracted Assets -->
+          <!-- Flow Pipeline: Document -> Chunks -> Extracted Assets -->
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
             <!-- Left: Document Details Card -->
             <div class="bg-slate-950 border border-slate-800/80 rounded-lg p-3 space-y-2">
@@ -1585,7 +1607,7 @@ const Studio = {
     if (nodes.length === 0) {
       container.innerHTML = `
         <div class="flex flex-col items-center justify-center h-full text-center space-y-2 py-16">
-          <span class="text-3xl text-slate-600">🕸️</span>
+          <span class="text-3xl text-slate-600"><i class="fa-solid fa-diagram-project"></i></span>
           <p class="text-slate-400 text-xs">No graph nodes match criteria or tenant has no ingested documents.</p>
         </div>
       `;
@@ -1639,11 +1661,11 @@ const Studio = {
     if (this.state.physicsFrozen) {
       this.state.physicsFrozen = false;
       this.state.d3Simulation.alphaTarget(0.3).restart();
-      if (btn) btn.innerText = "⏸ Freeze";
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-pause"></i><span>Freeze</span>';
     } else {
       this.state.physicsFrozen = true;
       this.state.d3Simulation.stop();
-      if (btn) btn.innerText = "▶ Resume";
+      if (btn) btn.innerHTML = '<i class="fa-solid fa-play"></i><span>Resume</span>';
     }
   },
 
@@ -1688,8 +1710,8 @@ const Studio = {
             <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 space-y-2">
               <div class="flex items-center justify-between">
                 <span class="text-[10px] font-bold uppercase tracking-wider text-indigo-400">Neo4j Cypher Query</span>
-                <button onclick="Studio.copyToClipboard(\`${cypherQuery.replace(/`/g, '\\`')}\`, this)" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
-                  📋 Copy Cypher
+                <button onclick="Studio.copyToClipboard(\`${cypherQuery.replace(/`/g, '\\`')}\`, this)" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition inline-flex items-center gap-1">
+                  <i class="fa-regular fa-copy"></i> Copy Cypher
                 </button>
               </div>
               <pre class="text-[10px] font-mono text-emerald-400 bg-slate-900 p-2 rounded overflow-x-auto leading-relaxed">${this.escapeHtml(cypherQuery)}</pre>
@@ -1755,8 +1777,8 @@ const Studio = {
       const docs = docsData.documents || [];
       const scopeSelect = document.getElementById("chat-doc-scope");
       if (scopeSelect) {
-        scopeSelect.innerHTML = `<option value="">🌐 All Documents (Global RAG)</option>` +
-          docs.map(d => `<option value="${d.document_id}">📄 ${this.escapeHtml(d.filename)}</option>`).join("");
+        scopeSelect.innerHTML = `<option value="">All Documents (Global RAG)</option>` +
+          docs.map(d => `<option value="${d.document_id}">${this.escapeHtml(d.filename)}</option>`).join("");
 
         const params = new URLSearchParams(window.location.search);
         const docIdParam = params.get("doc_id");
@@ -1798,7 +1820,7 @@ const Studio = {
       sidebar.style.borderRightWidth = "0px";
 
       if (floatingBtn) floatingBtn.classList.remove("hidden");
-      if (toggleIcon) toggleIcon.innerText = "⮞";
+      if (toggleIcon) toggleIcon.innerHTML = '<i class="fa-solid fa-angles-right"></i>';
       if (toggleText) toggleText.innerText = "Open Sessions";
       if (btn) {
         btn.className = "flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md transition";
@@ -1814,7 +1836,7 @@ const Studio = {
       sidebar.style.borderRightWidth = "1px";
 
       if (floatingBtn) floatingBtn.classList.add("hidden");
-      if (toggleIcon) toggleIcon.innerText = "⮜";
+      if (toggleIcon) toggleIcon.innerHTML = '<i class="fa-solid fa-angles-left"></i>';
       if (toggleText) toggleText.innerText = "Sessions";
       if (btn) {
         btn.className = "flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 shadow-sm transition";
@@ -1828,7 +1850,7 @@ const Studio = {
         docId: "",
         label: "All Documents (Global RAG)",
         shortLabel: "All Documents",
-        icon: "🌐",
+        icon: '<i class="fa-solid fa-globe"></i>',
         isDoc: false,
         locked: false,
       };
@@ -1841,7 +1863,7 @@ const Studio = {
       docId,
       label,
       shortLabel,
-      icon: isDoc ? "📄" : "🌐",
+      icon: isDoc ? '<i class="fa-solid fa-file-lines"></i>' : '<i class="fa-solid fa-globe"></i>',
       isDoc,
       locked: Boolean(s.scope_locked || (s.message_count || (s.messages ? s.messages.length : 0)) > 0),
     };
@@ -1870,7 +1892,7 @@ const Studio = {
           if (!exists) {
             const opt = document.createElement("option");
             opt.value = scopeInfo.docId;
-            opt.text = `📄 ${scopeInfo.label}`;
+            opt.text = scopeInfo.label;
             scopeSelect.appendChild(opt);
           }
           scopeSelect.value = scopeInfo.docId;
@@ -1881,10 +1903,12 @@ const Studio = {
 
       scopeSelect.disabled = scopeInfo.locked;
       if (scopeInfo.locked) {
-        scopeSelect.classList.add("opacity-60", "cursor-not-allowed");
+        scopeSelect.classList.remove("bg-slate-950", "border-slate-700");
+        scopeSelect.classList.add("bg-slate-900", "border-amber-700/60", "opacity-75", "cursor-not-allowed");
         scopeSelect.title = "Scope is locked once chat starts. Click + New to start a session with a different scope.";
       } else {
-        scopeSelect.classList.remove("opacity-60", "cursor-not-allowed");
+        scopeSelect.classList.remove("bg-slate-900", "border-amber-700/60", "opacity-75", "cursor-not-allowed");
+        scopeSelect.classList.add("bg-slate-950", "border-slate-700");
         scopeSelect.title = "Select document scope before starting conversation";
       }
     }
@@ -2046,10 +2070,10 @@ const Studio = {
     const listEl = document.getElementById("chat-sessions-list");
     if (!listEl) return;
 
-    if (sessions.length === 0) {
+      if (sessions.length === 0) {
       listEl.innerHTML = `
         <div class="text-center py-8 px-3 text-xs text-slate-500 space-y-2">
-          <div class="text-2xl text-slate-600">💬</div>
+          <div class="text-2xl text-slate-600"><i class="fa-solid fa-comments"></i></div>
           <p>No active conversations.<br/>Click <strong class="text-indigo-400">+ New</strong> to start.</p>
         </div>
       `;
@@ -2089,16 +2113,21 @@ const Studio = {
             <span class="w-2 h-2 mt-1 rounded-full ${isCurrent ? 'bg-emerald-300 animate-pulse' : 'bg-slate-600'} shrink-0"></span>
             <div class="min-w-0 flex-1 space-y-1">
               <div class="truncate text-[11px] font-semibold" title="${this.escapeHtml(titleText)}">${this.escapeHtml(titleText)}</div>
-              <div class="flex items-center space-x-1 text-[10px] truncate ${isCurrent ? 'text-indigo-100' : 'text-slate-400'}" title="Scope: ${this.escapeHtml(scopeInfo.label)}${scopeInfo.locked ? ' (Locked)' : ''}">
-                <span class="shrink-0">${scopeInfo.icon}</span>
-                <span class="truncate">${this.escapeHtml(scopeInfo.shortLabel)}</span>
-                ${scopeInfo.locked ? '<span class="shrink-0 text-[9px] opacity-80" title="Scope locked">🔒</span>' : ''}
+              <div class="inline-flex items-center space-x-1 text-[10px] max-w-full px-1.5 py-0.5 rounded border ${
+                isCurrent
+                  ? 'bg-indigo-700/60 border-indigo-400/50 text-indigo-50'
+                  : 'bg-slate-900/90 border-slate-800 text-slate-300'
+              }" title="Scope: ${this.escapeHtml(scopeInfo.label)}${scopeInfo.locked ? ' (Locked)' : ''}">
+                <span class="shrink-0 opacity-75">Scope:</span>
+                <span class="shrink-0 text-[9px]">${scopeInfo.icon}</span>
+                <span class="truncate font-medium">${this.escapeHtml(scopeInfo.shortLabel)}</span>
+                ${scopeInfo.locked ? '<i class="fa-solid fa-lock shrink-0 text-[9px] text-amber-300" title="Scope locked"></i>' : ''}
               </div>
             </div>
           </div>
           <div class="flex items-center space-x-0.5 shrink-0">
-            <button onclick="event.stopPropagation(); Studio.startRenameSession('${s.session_id}')" class="${isCurrent ? 'text-indigo-200 hover:text-white hover:bg-indigo-500/60' : 'text-slate-500 hover:text-indigo-300 hover:bg-slate-800'} text-[11px] px-1 py-0.5 rounded transition" title="Edit session title">✏️</button>
-            <button onclick="event.stopPropagation(); Studio.deleteChatSession('${s.session_id}')" class="${isCurrent ? 'text-indigo-200 hover:text-rose-200 hover:bg-indigo-500/60' : 'text-slate-500 hover:text-rose-300 hover:bg-slate-800'} text-xs font-bold px-1.5 py-0.5 rounded transition" title="Delete conversation">✕</button>
+            <button onclick="event.stopPropagation(); Studio.startRenameSession('${s.session_id}')" class="${isCurrent ? 'text-indigo-200 hover:text-white hover:bg-indigo-500/60' : 'text-slate-500 hover:text-indigo-300 hover:bg-slate-800'} text-[11px] px-1 py-0.5 rounded transition" title="Edit session title"><i class="fa-solid fa-pen-to-square"></i></button>
+            <button onclick="event.stopPropagation(); Studio.deleteChatSession('${s.session_id}')" class="${isCurrent ? 'text-indigo-200 hover:text-rose-200 hover:bg-indigo-500/60' : 'text-slate-500 hover:text-rose-300 hover:bg-slate-800'} text-xs font-bold px-1.5 py-0.5 rounded transition" title="Delete conversation"><i class="fa-solid fa-xmark"></i></button>
           </div>
         </div>
       `;
@@ -2242,20 +2271,20 @@ const Studio = {
           <div class="pt-2 border-t border-slate-800">
             <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Quick Test Queries:</div>
             <div class="flex flex-wrap gap-1.5">
-              <button onclick="Studio.sendQuickPrompt('Explain Java thread lifecycle and synchronization mechanisms.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                🧵 Thread lifecycle & sync
+              <button onclick="Studio.sendQuickPrompt('Explain Java thread lifecycle and synchronization mechanisms.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px] inline-flex items-center gap-1.5">
+                <i class="fa-solid fa-microchip text-indigo-400"></i><span>Thread lifecycle & sync</span>
               </button>
-              <button onclick="Studio.sendQuickPrompt('What are the asymptotic time complexities of quicksort and mergesort?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                ⚡ Quicksort vs Mergesort
+              <button onclick="Studio.sendQuickPrompt('What are the asymptotic time complexities of quicksort and mergesort?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px] inline-flex items-center gap-1.5">
+                <i class="fa-solid fa-bolt text-amber-400"></i><span>Quicksort vs Mergesort</span>
               </button>
-              <button onclick="Studio.sendQuickPrompt('How does garbage collection work in the JVM and what are generational heaps?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                🗑️ JVM Garbage collection
+              <button onclick="Studio.sendQuickPrompt('How does garbage collection work in the JVM and what are generational heaps?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px] inline-flex items-center gap-1.5">
+                <i class="fa-solid fa-recycle text-emerald-400"></i><span>JVM Garbage collection</span>
               </button>
-              <button onclick="Studio.sendQuickPrompt('Explain binary search trees and balanced red-black tree invariants.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                🌳 Red-black tree invariants
+              <button onclick="Studio.sendQuickPrompt('Explain binary search trees and balanced red-black tree invariants.')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px] inline-flex items-center gap-1.5">
+                <i class="fa-solid fa-sitemap text-sky-400"></i><span>Red-black tree invariants</span>
               </button>
-              <button onclick="Studio.sendQuickPrompt('What are the differences between interfaces and abstract classes in Java?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px]">
-                ☕ Interfaces vs Abstract classes
+              <button onclick="Studio.sendQuickPrompt('What are the differences between interfaces and abstract classes in Java?')" class="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-700/80 hover:border-indigo-500 hover:text-white text-slate-300 transition text-[11px] inline-flex items-center gap-1.5">
+                <i class="fa-solid fa-cubes text-orange-400"></i><span>Interfaces vs Abstract classes</span>
               </button>
             </div>
           </div>
@@ -2300,8 +2329,8 @@ const Studio = {
     const scopeSelect = document.getElementById("chat-doc-scope");
     const docScope = scopeSelect?.value || null;
     const docScopeName = docScope
-      ? (scopeSelect?.selectedOptions?.[0]?.text?.replace(/^📄\s*/, '') || docScope)
-      : "🌐 All Documents (Global RAG)";
+      ? (scopeSelect?.selectedOptions?.[0]?.text || docScope)
+      : "All Documents (Global RAG)";
 
     // Append User Bubble with Document Scope indicator
     const userDiv = document.createElement("div");
@@ -2334,6 +2363,17 @@ const Studio = {
     `;
     stream.appendChild(assistantDiv);
     stream.scrollTop = stream.scrollHeight;
+
+    // Immediately lock the scope selector once a turn begins so it cannot be changed mid-request
+    const wasLockedBeforeSend = this.state.activeSessionScopeLocked;
+    this.state.activeSessionScopeLocked = true;
+    if (scopeSelect) {
+      scopeSelect.disabled = true;
+      scopeSelect.classList.remove("bg-slate-950", "border-slate-700");
+      scopeSelect.classList.add("bg-slate-900", "border-amber-700/60", "opacity-75", "cursor-not-allowed");
+    }
+    const lockBadge = document.getElementById("chat-scope-lock-badge");
+    if (lockBadge) lockBadge.classList.remove("hidden");
 
     try {
       // If user pre-set a custom title before sending the first message, materialize the session first
@@ -2394,6 +2434,10 @@ const Studio = {
       `;
       stream.scrollTop = stream.scrollHeight;
     } catch (e) {
+      if (!wasLockedBeforeSend) {
+        const activeSess = this.state.allChatSessions.find(s => s.session_id === this.state.activeChatSessionId);
+        this.applyActiveSessionHeader(activeSess || null);
+      }
       assistantDiv.innerHTML = `
         <div class="w-7 h-7 rounded-lg bg-rose-600 flex items-center justify-center text-white text-xs font-bold shrink-0">!</div>
         <div class="bg-rose-950/60 border border-rose-800 text-rose-300 rounded-xl p-3 text-xs">
@@ -2445,12 +2489,12 @@ const Studio = {
             <span class="font-semibold text-white truncate">${this.escapeHtml(docName)}</span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <span class="px-2 py-0.5 rounded-full bg-amber-950/80 text-amber-300 border border-amber-700/60 font-medium text-[10px]">
-              📍 ${this.escapeHtml(locLabel)}
+            <span class="px-2 py-0.5 rounded-full bg-amber-950/80 text-amber-300 border border-amber-700/60 font-medium text-[10px] inline-flex items-center gap-1">
+              <i class="fa-solid fa-location-dot text-[9px]"></i> ${this.escapeHtml(locLabel)}
             </span>
-            ${hasImages ? `<span class="px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-700/60 text-[10px]" title="Includes extracted visual/OCR assets">🖼️ ${imgCount || 1}</span>` : ""}
+            ${hasImages ? `<span class="px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-700/60 text-[10px] inline-flex items-center gap-1" title="Includes extracted visual/OCR assets"><i class="fa-solid fa-images text-[9px]"></i> ${imgCount || 1}</span>` : ""}
             <span class="text-[10px] text-emerald-400 font-mono">${(score * 100).toFixed(0)}%</span>
-            <span class="text-[10px] text-indigo-400 group-hover:translate-x-0.5 transition">Inspect ↗</span>
+            <span class="text-[10px] text-indigo-400 group-hover:translate-x-0.5 transition inline-flex items-center gap-1">Inspect <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i></span>
           </div>
         </div>
         ${previewSnippet ? `<div class="text-[10px] text-slate-400 truncate pl-7">${this.escapeHtml(previewSnippet)}...</div>` : ""}
@@ -2481,23 +2525,23 @@ const Studio = {
     const score = c.confidence_score !== undefined ? c.confidence_score : (c.score !== undefined ? c.score : 1.0);
 
     if (badgeEl) badgeEl.innerText = `${fmt} CITATION`;
-    if (locPillEl) locPillEl.innerText = `📍 ${locLabel}`;
+    if (locPillEl) locPillEl.innerHTML = `<i class="fa-solid fa-location-dot mr-1"></i>${this.escapeHtml(locLabel)}`;
     if (scorePillEl) scorePillEl.innerText = `${(score * 100).toFixed(0)}% Match`;
     if (titleEl) titleEl.innerText = docName;
     if (subEl) subEl.innerText = `Document: ${c.document_id} • Chunk: ${c.chunk_id || "N/A"}`;
 
     if (footerActionsEl) {
       footerActionsEl.innerHTML = `
-        <a href="/graph?doc_id=${encodeURIComponent(c.document_id)}&doc_name=${encodeURIComponent(docName)}" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition">
-          🕸️ Open in Knowledge Graph
+        <a href="/graph?doc_id=${encodeURIComponent(c.document_id)}&doc_name=${encodeURIComponent(docName)}" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition inline-flex items-center gap-1.5">
+          <i class="fa-solid fa-diagram-project"></i><span>Open in Knowledge Graph</span>
         </a>
-        <a href="/documents" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition">
-          📁 Document Library
+        <a href="/documents" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold transition inline-flex items-center gap-1.5">
+          <i class="fa-solid fa-folder-open"></i><span>Document Library</span>
         </a>
       `;
     }
 
-    bodyEl.innerHTML = `<div class="py-10 text-center text-slate-400">Loading complete chunk, page metadata, and extracted images...</div>`;
+    bodyEl.innerHTML = `<div class="py-10 text-center text-slate-400 flex items-center justify-center gap-2"><i class="fa-solid fa-spinner fa-spin text-indigo-400"></i><span>Loading complete chunk, page metadata, and extracted images...</span></div>`;
     modal.classList.remove("hidden");
 
     let details = null;
@@ -2544,7 +2588,7 @@ const Studio = {
     const mergedMeta = details?.metadata || meta || {};
 
     // Update top header pills with server-verified location
-    if (locPillEl && locInfo.page_label) locPillEl.innerText = `📍 ${locInfo.page_label}`;
+    if (locPillEl && locInfo.page_label) locPillEl.innerHTML = `<i class="fa-solid fa-location-dot mr-1"></i>${this.escapeHtml(locInfo.page_label)}`;
     if (subEl) {
       const secText = locInfo.section ? ` • Section: ${locInfo.section}` : "";
       const idxText = chunkInfo.chunk_index !== null && chunkInfo.chunk_index !== undefined
@@ -2562,7 +2606,7 @@ const Studio = {
       imagesHtml = `
         <div class="space-y-2.5">
           <div class="text-[11px] font-bold uppercase tracking-wider text-purple-300 flex items-center justify-between">
-            <span>🖼️ Extracted Images &amp; Visual Assets (${imagesList.length})</span>
+            <span class="inline-flex items-center gap-1.5"><i class="fa-solid fa-images"></i><span>Extracted Images &amp; Visual Assets (${imagesList.length})</span></span>
             ${ocrText ? `<span class="text-[10px] font-normal text-emerald-400">OCR Text Indexed</span>` : ""}
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2622,7 +2666,7 @@ const Studio = {
       <!-- Full Chunk Text Content -->
       <div class="space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300">📄 Cited Chunk Content</span>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-300 inline-flex items-center gap-1.5"><i class="fa-solid fa-file-lines text-indigo-400"></i>Cited Chunk Content</span>
           <span class="text-[10px] font-mono text-slate-500">ID: ${this.escapeHtml(chunkInfo.chunk_id || "N/A")}</span>
         </div>
         <pre class="bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs text-slate-100 whitespace-pre-wrap leading-relaxed max-h-64 overflow-y-auto font-sans">${this.escapeHtml(chunkInfo.full_content || c.preview_text || "")}</pre>
@@ -2632,7 +2676,7 @@ const Studio = {
 
       <!-- Full Document & Chunk Metadata Table -->
       <div class="space-y-2">
-        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-300">🏷️ Provenance &amp; Chunk Metadata</div>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-300 inline-flex items-center gap-1.5"><i class="fa-solid fa-tags text-indigo-400"></i>Provenance &amp; Chunk Metadata</div>
         <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11px]">
           <div><span class="text-slate-500">Filename:</span> <span class="text-slate-200 font-medium">${this.escapeHtml(docInfo.filename)}</span></div>
           <div><span class="text-slate-500">Document ID:</span> <code class="text-indigo-300 font-mono text-[10px]">${this.escapeHtml(docInfo.document_id)}</code></div>
@@ -2805,7 +2849,7 @@ const Studio = {
               <div>
                 <div class="flex items-center justify-between mb-2">
                   <span class="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded ${isActive ? 'bg-indigo-950 text-indigo-400 border border-indigo-800' : 'bg-slate-800 text-slate-400'}">${t.role.toUpperCase()}</span>
-                  ${isActive ? '<span class="text-xs text-emerald-400 font-semibold">● ACTIVE</span>' : ''}
+                  ${isActive ? '<span class="text-xs text-emerald-400 font-semibold inline-flex items-center gap-1"><i class="fa-solid fa-circle text-[7px]"></i> ACTIVE</span>' : ''}
                 </div>
                 <h4 class="text-base font-bold text-white">${this.escapeHtml(t.name)}</h4>
                 <div class="text-xs text-slate-400 font-mono mt-1">${t.tenant_id}</div>

@@ -24,6 +24,7 @@
       }
     }
   </script>
+  <link rel="stylesheet" href="/static/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="/static/css/studio.css">
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans antialiased">
@@ -65,38 +66,38 @@
     <aside class="sidebar w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0">
       <div class="p-4 space-y-1">
         <a href="/dashboard" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">📊</span>
+          <i class="fa-solid fa-chart-line w-4 text-center"></i>
           <span>Dashboard</span>
         </a>
         <a href="/documents" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">📁</span>
+          <i class="fa-solid fa-folder-open w-4 text-center"></i>
           <span>Documents & Batch</span>
         </a>
         <a href="/graph" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">🕸️</span>
+          <i class="fa-solid fa-diagram-project w-4 text-center"></i>
           <span>Knowledge Graph</span>
         </a>
         <a href="/chat" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">💬</span>
+          <i class="fa-solid fa-comments w-4 text-center"></i>
           <span>AI Chat Engine</span>
         </a>
         <a href="/evaluation" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium bg-indigo-600 text-white shadow-md">
-          <span class="text-base">⚖️</span>
+          <i class="fa-solid fa-scale-balanced w-4 text-center"></i>
           <span>Evaluation & Bench</span>
         </a>
         <a href="/tenants" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">🏢</span>
+          <i class="fa-solid fa-building-shield w-4 text-center"></i>
           <span>Tenants & Access</span>
         </a>
         <a href="/settings" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">⚙️</span>
+          <i class="fa-solid fa-gear w-4 text-center"></i>
           <span>Settings</span>
         </a>
       </div>
 
       <div class="p-4 border-t border-slate-800/80 text-xs text-slate-500 flex items-center justify-between">
         <span>Engine: v0.15.0</span>
-        <span class="text-emerald-400 flex items-center">● Ready</span>
+        <span class="text-emerald-400 flex items-center gap-1.5"><i class="fa-solid fa-circle text-[7px]"></i> Ready</span>
       </div>
     </aside>
 
@@ -187,7 +188,7 @@
     <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <h3 class="text-base font-semibold text-white">Generate Synthetic Dataset</h3>
-        <button onclick="Studio.closeSyntheticModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+        <button onclick="Studio.closeSyntheticModal()" class="text-slate-400 hover:text-white text-sm"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="space-y-3 text-xs">
         <div>
@@ -215,7 +216,7 @@
     <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <h3 class="text-base font-semibold text-white">Create New Tenant Context</h3>
-        <button onclick="Studio.closeCreateTenantModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+        <button onclick="Studio.closeCreateTenantModal()" class="text-slate-400 hover:text-white text-sm"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="space-y-3 text-xs">
         <div>
@@ -246,7 +247,7 @@
     </div>
   </div>
 
-  <script src="/static/js/studio.js"></script>
+  <script src="/static/js/studio.js?v=20261205-4"></script>
   <script>
     document.addEventListener("DOMContentLoaded", async () => {
       await Studio.init();

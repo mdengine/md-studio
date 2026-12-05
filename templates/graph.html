@@ -26,6 +26,7 @@
       }
     }
   </script>
+  <link rel="stylesheet" href="/static/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="/static/css/studio.css">
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col font-sans antialiased">
@@ -67,38 +68,38 @@
     <aside class="sidebar w-64 bg-slate-900 border-r border-slate-800 flex flex-col justify-between shrink-0">
       <div class="p-4 space-y-1">
         <a href="/dashboard" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">📊</span>
+          <i class="fa-solid fa-chart-line w-4 text-center"></i>
           <span>Dashboard</span>
         </a>
         <a href="/documents" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">📁</span>
+          <i class="fa-solid fa-folder-open w-4 text-center"></i>
           <span>Documents & Batch</span>
         </a>
         <a href="/graph" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium bg-indigo-600 text-white shadow-md">
-          <span class="text-base">🕸️</span>
+          <i class="fa-solid fa-diagram-project w-4 text-center"></i>
           <span>Knowledge Graph</span>
         </a>
         <a href="/chat" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">💬</span>
+          <i class="fa-solid fa-comments w-4 text-center"></i>
           <span>AI Chat Engine</span>
         </a>
         <a href="/evaluation" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">⚖️</span>
+          <i class="fa-solid fa-scale-balanced w-4 text-center"></i>
           <span>Evaluation & Bench</span>
         </a>
         <a href="/tenants" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">🏢</span>
+          <i class="fa-solid fa-building-shield w-4 text-center"></i>
           <span>Tenants & Access</span>
         </a>
         <a href="/settings" class="flex items-center space-x-3 px-3 py-2.5 rounded-lg text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white transition">
-          <span class="text-base">⚙️</span>
+          <i class="fa-solid fa-gear w-4 text-center"></i>
           <span>Settings</span>
         </a>
       </div>
 
       <div class="p-4 border-t border-slate-800/80 text-xs text-slate-500 flex items-center justify-between">
         <span>Engine: v0.15.0</span>
-        <span class="text-emerald-400 flex items-center">● Ready</span>
+        <span class="text-emerald-400 flex items-center gap-1.5"><i class="fa-solid fa-circle text-[7px]"></i> Ready</span>
       </div>
     </aside>
 
@@ -155,15 +156,15 @@
           <span class="text-xs font-bold uppercase tracking-wider text-slate-400 mr-2">Visualization Mode:</span>
           <div class="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1">
             <button id="btn-view-neo4j" onclick="Studio.setGraphViewMode('neo4j')" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-indigo-600 text-white shadow transition">
-              <span>🕸️</span>
+              <i class="fa-solid fa-diagram-project"></i>
               <span>Neo4j Force Network</span>
             </button>
             <button id="btn-view-linkage" onclick="Studio.setGraphViewMode('linkage')" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition">
-              <span>🌳</span>
+              <i class="fa-solid fa-sitemap"></i>
               <span>Linkage Pipeline Tree</span>
             </button>
             <button id="btn-view-grid" onclick="Studio.setGraphViewMode('grid')" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-slate-400 hover:text-slate-200 transition">
-              <span>📋</span>
+              <i class="fa-solid fa-table-cells-large"></i>
               <span>Node Card Grid</span>
             </button>
           </div>
@@ -198,10 +199,10 @@
 
           <!-- Canvas Zoom Actions -->
           <div class="flex items-center space-x-1 bg-slate-950 p-1 rounded-lg border border-slate-800">
-            <button onclick="Studio.zoomGraph(1.2)" class="px-2 py-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition text-xs" title="Zoom In">+</button>
-            <button onclick="Studio.zoomGraph(0.8)" class="px-2 py-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition text-xs" title="Zoom Out">−</button>
+            <button onclick="Studio.zoomGraph(1.2)" class="px-2 py-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition text-xs" title="Zoom In"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+            <button onclick="Studio.zoomGraph(0.8)" class="px-2 py-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition text-xs" title="Zoom Out"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
             <button onclick="Studio.resetGraphZoom()" class="px-2 py-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition text-[11px]" title="Reset Viewport">Reset</button>
-            <button id="btn-toggle-physics" onclick="Studio.toggleGraphPhysics()" class="px-2 py-1 text-slate-400 hover:text-indigo-400 rounded hover:bg-slate-800 transition text-[11px]" title="Pause/Resume Simulation">⏸ Freeze</button>
+            <button id="btn-toggle-physics" onclick="Studio.toggleGraphPhysics()" class="px-2 py-1 text-slate-400 hover:text-indigo-400 rounded hover:bg-slate-800 transition text-[11px] inline-flex items-center gap-1" title="Pause/Resume Simulation"><i class="fa-solid fa-pause"></i><span>Freeze</span></button>
           </div>
         </div>
       </div>
@@ -214,7 +215,7 @@
           
           <div class="flex items-center justify-between mb-3">
             <h3 class="text-sm font-semibold text-white tracking-wide uppercase flex items-center gap-2">
-              <span id="canvas-view-title">🕸️ Interactive Neo4j Topology Network</span>
+              <span id="canvas-view-title" class="inline-flex items-center gap-2"><i class="fa-solid fa-diagram-project text-indigo-400"></i> Interactive Neo4j Topology Network</span>
               <span id="nodes-count-badge" class="text-xs bg-indigo-950 text-indigo-400 border border-indigo-800 px-2 py-0.5 rounded-full font-medium">0 loaded</span>
             </h3>
             <span class="text-xs text-slate-400" id="canvas-view-hint">Drag nodes • Scroll to zoom • Click node to inspect linkages</span>
@@ -246,7 +247,7 @@
             <div class="absolute bottom-3 left-3 bg-slate-900/90 border border-slate-800 rounded-lg px-3 py-1.5 text-[11px] text-slate-400 backdrop-blur-sm pointer-events-none flex items-center space-x-3">
               <span id="hud-stats">Nodes: 0 | Relations: 0</span>
               <span class="text-slate-600">|</span>
-              <span class="text-emerald-400">● Force Physics Active</span>
+              <span class="text-emerald-400 inline-flex items-center gap-1.5"><i class="fa-solid fa-circle text-[7px]"></i> Force Physics Active</span>
             </div>
           </div>
 
@@ -259,8 +260,9 @@
 
           <!-- Mode 3: Topological Node Grid View (Hidden by default) -->
           <div id="graph-nodes-container" class="hidden flex-1 bg-slate-950/80 border border-slate-800 rounded-xl p-4 overflow-y-auto min-h-[540px]">
-            <div class="flex items-center justify-center h-full text-xs text-slate-500">
-              Loading topological nodes for active tenant...
+            <div class="flex items-center justify-center h-full text-xs text-slate-500 gap-2">
+              <i class="fa-solid fa-spinner fa-spin text-indigo-400"></i>
+              <span>Loading topological nodes for active tenant...</span>
             </div>
           </div>
 
@@ -277,7 +279,7 @@
 
           <div id="node-inspector-content" class="flex-1 space-y-4 text-xs text-slate-400 overflow-y-auto">
             <div class="flex flex-col items-center justify-center h-full py-20 text-center space-y-2">
-              <span class="text-3xl text-slate-600">🕸️</span>
+              <span class="text-3xl text-slate-600"><i class="fa-solid fa-diagram-project"></i></span>
               <p class="text-slate-300 font-medium">Select any node on the graph</p>
               <p class="text-[11px] text-slate-500 max-w-xs leading-relaxed">
                 Click a node to inspect Neo4j Cypher representation, structural linkages, incoming/outgoing relationship edges, and chunk provenance.
@@ -296,7 +298,7 @@
     <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 shadow-2xl space-y-4">
       <div class="flex items-center justify-between border-b border-slate-800 pb-3">
         <h3 class="text-base font-semibold text-white">Create New Tenant Context</h3>
-        <button onclick="Studio.closeCreateTenantModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
+        <button onclick="Studio.closeCreateTenantModal()" class="text-slate-400 hover:text-white text-sm"><i class="fa-solid fa-xmark"></i></button>
       </div>
       <div class="space-y-3 text-xs">
         <div>
@@ -327,7 +329,7 @@
     </div>
   </div>
 
-  <script src="/static/js/studio.js"></script>
+  <script src="/static/js/studio.js?v=20261205-4"></script>
   <script>
     document.addEventListener("DOMContentLoaded", async () => {
       await Studio.init();
