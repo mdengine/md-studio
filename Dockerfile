@@ -1,6 +1,9 @@
 # Hardened production container for Enterprise MD Studio
 FROM python:3.11-slim
 
+ARG MD_GENERATOR_BRANCH=feat-pipeline-execution
+LABEL md.generator.branch="${MD_GENERATOR_BRANCH}"
+
 WORKDIR /app
 
 # Install minimal OS dependencies and security updates
@@ -14,7 +17,7 @@ RUN groupadd -g 10001 appgroup && \
 
 # Copy core engine and application code
 COPY md-generator/src /app/md-generator/src
-COPY md-generator/pyproject.toml /app/md-generator/
+COPY md-generator/pyproject.toml md-generator/README.md /app/md-generator/
 COPY md-studio /app/md-studio
 
 WORKDIR /app/md-studio

@@ -27,6 +27,9 @@ const Studio = {
     currentSearchMode: "hybrid",
     chatSidebarCollapsed: localStorage.getItem("studio-chat-sidebar-collapsed") === "true",
     allChatSessions: [],
+    editingSessionId: null,
+    pendingSessionTitle: null,
+    activeSessionScopeLocked: false,
     renderedCitations: {},
   },
 
@@ -1819,11 +1822,200 @@ const Studio = {
     }
   },
 
+  getSessionScopeDisplay(s) {
+    if (!s) {
+      return {
+        docId: "",
+        label: "All Documents (Global RAG)",
+        shortLabel: "All Documents",
+        icon: "🌐",
+        isDoc: false,
+        locked: false,
+      };
+    }
+    const docId = s.scope_document_id || "";
+    const isDoc = Boolean(docId);
+    const label = s.scope_label || (isDoc ? docId.slice(0, 16) : "All Documents (Global RAG)");
+    const shortLabel = isDoc ? label : "All Documents";
+    return {
+      docId,
+      label,
+      shortLabel,
+      icon: isDoc ? "📄" : "🌐",
+      isDoc,
+      locked: Boolean(s.scope_locked || (s.message_count || (s.messages ? s.messages.length : 0)) > 0),
+    };
+  },
+
+  applyActiveSessionHeader(session) {
+    const activeTitle = document.getElementById("active-session-title");
+    const scopeSelect = document.getElementById("chat-doc-scope");
+    const lockBadge = document.getElementById("chat-scope-lock-badge");
+
+    const titleText = session
+      ? (session.title || "New Conversation")
+      : (this.state.pendingSessionTitle || "New Conversation");
+    if (activeTitle) {
+      activeTitle.innerText = titleText;
+      activeTitle.title = `${titleText} (Click to rename)`;
+    }
+
+    const scopeInfo = this.getSessionScopeDisplay(session);
+    this.state.activeSessionScopeLocked = scopeInfo.locked;
+
+    if (scopeSelect) {
+      if (session) {
+        if (scopeInfo.docId) {
+          const exists = Array.from(scopeSelect.options).some(opt => opt.value === scopeInfo.docId);
+          if (!exists) {
+            const opt = document.createElement("option");
+            opt.value = scopeInfo.docId;
+            opt.text = `📄 ${scopeInfo.label}`;
+            scopeSelect.appendChild(opt);
+          }
+          scopeSelect.value = scopeInfo.docId;
+        } else if (scopeInfo.locked || (session.metadata && "scope_document_id" in session.metadata)) {
+          scopeSelect.value = "";
+        }
+      }
+
+      scopeSelect.disabled = scopeInfo.locked;
+      if (scopeInfo.locked) {
+        scopeSelect.classList.add("opacity-60", "cursor-not-allowed");
+        scopeSelect.title = "Scope is locked once chat starts. Click + New to start a session with a different scope.";
+      } else {
+        scopeSelect.classList.remove("opacity-60", "cursor-not-allowed");
+        scopeSelect.title = "Select document scope before starting conversation";
+      }
+    }
+
+    if (lockBadge) {
+      if (scopeInfo.locked) {
+        lockBadge.classList.remove("hidden");
+      } else {
+        lockBadge.classList.add("hidden");
+      }
+    }
+  },
+
+  async onScopeChange(docId) {
+    if (this.state.activeSessionScopeLocked) {
+      const currentSess = this.state.allChatSessions.find(s => s.session_id === this.state.activeChatSessionId);
+      if (currentSess) this.applyActiveSessionHeader(currentSess);
+      return;
+    }
+    if (this.state.activeChatSessionId) {
+      try {
+        const res = await this.api(`/api/chat/sessions/${this.state.activeChatSessionId}`, {
+          method: "PATCH",
+          body: { document_id: docId || null },
+        });
+        if (res.session) {
+          this.applyActiveSessionHeader(res.session);
+          await this.loadChatSessions();
+        }
+      } catch (e) {
+        console.warn("Could not update session scope:", e.message);
+        await this.loadChatSessions();
+      }
+    }
+  },
+
+  startEditHeaderTitle() {
+    const viewEl = document.getElementById("active-session-title-view");
+    const editEl = document.getElementById("active-session-title-editor");
+    const inputEl = document.getElementById("active-session-title-input");
+    const titleEl = document.getElementById("active-session-title");
+    if (!viewEl || !editEl || !inputEl) return;
+
+    const currentTitle = titleEl ? titleEl.innerText.trim() : "New Conversation";
+    inputEl.value = currentTitle === "New Conversation" ? "" : currentTitle;
+    viewEl.classList.add("hidden");
+    editEl.classList.remove("hidden");
+    inputEl.focus();
+    inputEl.select();
+  },
+
+  cancelHeaderTitle() {
+    const viewEl = document.getElementById("active-session-title-view");
+    const editEl = document.getElementById("active-session-title-editor");
+    if (viewEl) viewEl.classList.remove("hidden");
+    if (editEl) editEl.classList.add("hidden");
+  },
+
+  async saveHeaderTitle() {
+    const inputEl = document.getElementById("active-session-title-input");
+    const newTitle = (inputEl?.value || "").trim();
+    if (!newTitle) {
+      this.cancelHeaderTitle();
+      return;
+    }
+
+    if (!this.state.activeChatSessionId) {
+      this.state.pendingSessionTitle = newTitle;
+      this.applyActiveSessionHeader(null);
+      this.cancelHeaderTitle();
+      return;
+    }
+
+    try {
+      const res = await this.api(`/api/chat/sessions/${this.state.activeChatSessionId}`, {
+        method: "PATCH",
+        body: { title: newTitle },
+      });
+      this.cancelHeaderTitle();
+      if (res.session) {
+        this.applyActiveSessionHeader(res.session);
+      }
+      await this.loadChatSessions();
+    } catch (e) {
+      alert("Failed to update session title: " + e.message);
+    }
+  },
+
+  startRenameSession(sessionId) {
+    this.state.editingSessionId = sessionId;
+    this.renderSessionsList(this.state.allChatSessions);
+    setTimeout(() => {
+      const inp = document.getElementById(`session-rename-input-${sessionId}`);
+      if (inp) {
+        inp.focus();
+        inp.select();
+      }
+    }, 0);
+  },
+
+  cancelRenameSession() {
+    this.state.editingSessionId = null;
+    this.renderSessionsList(this.state.allChatSessions);
+  },
+
+  async saveSessionTitleInline(sessionId) {
+    const inp = document.getElementById(`session-rename-input-${sessionId}`);
+    const newTitle = (inp?.value || "").trim();
+    if (!newTitle) {
+      this.cancelRenameSession();
+      return;
+    }
+    try {
+      const res = await this.api(`/api/chat/sessions/${sessionId}`, {
+        method: "PATCH",
+        body: { title: newTitle },
+      });
+      this.state.editingSessionId = null;
+      if (this.state.activeChatSessionId === sessionId && res.session) {
+        this.applyActiveSessionHeader(res.session);
+      }
+      await this.loadChatSessions();
+    } catch (e) {
+      alert("Rename failed: " + e.message);
+    }
+  },
+
   async loadChatSessions() {
     const listEl = document.getElementById("chat-sessions-list");
     const countBadge = document.getElementById("sessions-count-badge");
     const toggleCount = document.getElementById("toggle-sessions-count");
-    const activeTitle = document.getElementById("active-session-title");
     if (!listEl) return;
 
     try {
@@ -1834,13 +2026,17 @@ const Studio = {
       if (countBadge) countBadge.innerText = `${sessions.length}`;
       if (toggleCount) toggleCount.innerText = `${sessions.length}`;
 
-      if (this.state.activeChatSessionId) {
-        if (activeTitle) activeTitle.innerText = this.state.activeChatSessionId.slice(0, 18) + "...";
-      } else {
-        if (activeTitle) activeTitle.innerText = "New Session";
-      }
+      const activeSess = this.state.activeChatSessionId
+        ? sessions.find(s => s.session_id === this.state.activeChatSessionId)
+        : null;
+      this.applyActiveSessionHeader(activeSess || null);
 
-      this.renderSessionsList(sessions);
+      const filterInput = document.getElementById("sessions-filter-input");
+      if (filterInput && filterInput.value.trim()) {
+        this.filterSessions(filterInput.value);
+      } else {
+        this.renderSessionsList(sessions);
+      }
     } catch (e) {
       listEl.innerHTML = `<div class="text-rose-400 text-xs p-3">Error loading sessions: ${e.message}</div>`;
     }
@@ -1862,22 +2058,48 @@ const Studio = {
 
     listEl.innerHTML = sessions.map(s => {
       const isCurrent = s.session_id === this.state.activeChatSessionId;
-      const shortName = s.session_id.slice(0, 16);
+      const isEditing = this.state.editingSessionId === s.session_id;
+      const titleText = s.title || "New Conversation";
+      const scopeInfo = this.getSessionScopeDisplay(s);
+
+      if (isEditing) {
+        return `
+          <div onclick="event.stopPropagation()" class="px-2.5 py-2 rounded-lg text-xs bg-slate-950 border border-indigo-500 space-y-1.5">
+            <input type="text" id="session-rename-input-${s.session_id}" value="${this.escapeHtml(titleText)}" maxlength="120"
+              onkeydown="if(event.key==='Enter'){event.preventDefault();Studio.saveSessionTitleInline('${s.session_id}');}else if(event.key==='Escape'){Studio.cancelRenameSession();}"
+              class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-white focus:outline-none focus:ring-1 focus:ring-indigo-400" />
+            <div class="flex items-center justify-between text-[10px]">
+              <span class="truncate text-slate-400">${scopeInfo.icon} ${this.escapeHtml(scopeInfo.shortLabel)}</span>
+              <div class="flex items-center space-x-1 shrink-0">
+                <button onclick="Studio.saveSessionTitleInline('${s.session_id}')" class="bg-indigo-600 hover:bg-indigo-500 text-white px-2 py-0.5 rounded font-semibold">Save</button>
+                <button onclick="Studio.cancelRenameSession()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-1.5 py-0.5 rounded">Cancel</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
 
       return `
-        <div onclick="Studio.selectChatSession('${s.session_id}')" class="group flex items-center justify-between px-3 py-2.5 rounded-lg cursor-pointer text-xs transition ${
+        <div onclick="Studio.selectChatSession('${s.session_id}')" class="group flex items-start justify-between px-3 py-2.5 rounded-lg cursor-pointer text-xs transition ${
           isCurrent
             ? 'bg-indigo-600 text-white font-semibold shadow-sm'
             : 'text-slate-300 hover:bg-slate-800/80 bg-slate-950/40 border border-slate-800/60'
         }">
-          <div class="flex items-center space-x-2 truncate flex-1 min-w-0 pr-2">
-            <span class="w-2 h-2 rounded-full ${isCurrent ? 'bg-emerald-300 animate-pulse' : 'bg-slate-600'} shrink-0"></span>
-            <div class="truncate">
-              <div class="truncate font-mono text-[11px]">${shortName}...</div>
-              <div class="text-[10px] ${isCurrent ? 'text-indigo-200' : 'text-slate-500'}">Conversation Session</div>
+          <div class="flex items-start space-x-2 truncate flex-1 min-w-0 pr-1.5">
+            <span class="w-2 h-2 mt-1 rounded-full ${isCurrent ? 'bg-emerald-300 animate-pulse' : 'bg-slate-600'} shrink-0"></span>
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="truncate text-[11px] font-semibold" title="${this.escapeHtml(titleText)}">${this.escapeHtml(titleText)}</div>
+              <div class="flex items-center space-x-1 text-[10px] truncate ${isCurrent ? 'text-indigo-100' : 'text-slate-400'}" title="Scope: ${this.escapeHtml(scopeInfo.label)}${scopeInfo.locked ? ' (Locked)' : ''}">
+                <span class="shrink-0">${scopeInfo.icon}</span>
+                <span class="truncate">${this.escapeHtml(scopeInfo.shortLabel)}</span>
+                ${scopeInfo.locked ? '<span class="shrink-0 text-[9px] opacity-80" title="Scope locked">🔒</span>' : ''}
+              </div>
             </div>
           </div>
-          <button onclick="event.stopPropagation(); Studio.deleteChatSession('${s.session_id}')" class="text-slate-500 hover:text-rose-300 text-xs font-bold px-1.5 py-0.5 rounded hover:bg-slate-800 transition" title="Delete conversation">✕</button>
+          <div class="flex items-center space-x-0.5 shrink-0">
+            <button onclick="event.stopPropagation(); Studio.startRenameSession('${s.session_id}')" class="${isCurrent ? 'text-indigo-200 hover:text-white hover:bg-indigo-500/60' : 'text-slate-500 hover:text-indigo-300 hover:bg-slate-800'} text-[11px] px-1 py-0.5 rounded transition" title="Edit session title">✏️</button>
+            <button onclick="event.stopPropagation(); Studio.deleteChatSession('${s.session_id}')" class="${isCurrent ? 'text-indigo-200 hover:text-rose-200 hover:bg-indigo-500/60' : 'text-slate-500 hover:text-rose-300 hover:bg-slate-800'} text-xs font-bold px-1.5 py-0.5 rounded transition" title="Delete conversation">✕</button>
+          </div>
         </div>
       `;
     }).join("");
@@ -1889,7 +2111,12 @@ const Studio = {
       this.renderSessionsList(this.state.allChatSessions);
       return;
     }
-    const filtered = this.state.allChatSessions.filter(s => s.session_id.toLowerCase().includes(q));
+    const filtered = this.state.allChatSessions.filter(s => {
+      const title = (s.title || "").toLowerCase();
+      const scope = (s.scope_label || "").toLowerCase();
+      const sid = (s.session_id || "").toLowerCase();
+      return title.includes(q) || scope.includes(q) || sid.includes(q);
+    });
     this.renderSessionsList(filtered);
   },
 
@@ -1909,10 +2136,16 @@ const Studio = {
 
   async newChatSession() {
     try {
-      const res = await this.api("/api/chat/sessions", { method: "POST" });
+      const scopeSelect = document.getElementById("chat-doc-scope");
+      const currentScope = scopeSelect && !this.state.activeSessionScopeLocked ? (scopeSelect.value || null) : null;
+      const res = await this.api("/api/chat/sessions", {
+        method: "POST",
+        body: { document_id: currentScope },
+      });
       this.state.activeChatSessionId = res.session.session_id;
-      const activeTitle = document.getElementById("active-session-title");
-      if (activeTitle) activeTitle.innerText = res.session.session_id.slice(0, 18) + "...";
+      this.state.pendingSessionTitle = null;
+      this.state.editingSessionId = null;
+      this.applyActiveSessionHeader(res.session);
       await this.loadChatSessions();
       this.resetChatStreamToWelcome();
     } catch (e) {
@@ -1922,8 +2155,13 @@ const Studio = {
 
   async selectChatSession(sessionId) {
     this.state.activeChatSessionId = sessionId;
-    const activeTitle = document.getElementById("active-session-title");
-    if (activeTitle) activeTitle.innerText = sessionId.slice(0, 18) + "...";
+    this.state.pendingSessionTitle = null;
+    this.state.editingSessionId = null;
+    this.cancelHeaderTitle();
+    const sess = this.state.allChatSessions.find(s => s.session_id === sessionId);
+    if (sess) {
+      this.applyActiveSessionHeader(sess);
+    }
     this.renderSessionsList(this.state.allChatSessions);
     await this.loadChatSessionHistory(sessionId);
   },
@@ -1934,6 +2172,9 @@ const Studio = {
 
     try {
       const data = await this.api(`/api/chat/sessions/${sessionId}`);
+      if (data.session) {
+        this.applyActiveSessionHeader(data.session);
+      }
       const messages = data.messages || [];
 
       if (messages.length === 0) {
@@ -2038,6 +2279,8 @@ const Studio = {
       await this.api(`/api/chat/sessions/${sessionId}`, { method: "DELETE" });
       if (this.state.activeChatSessionId === sessionId) {
         this.state.activeChatSessionId = null;
+        this.state.pendingSessionTitle = null;
+        this.applyActiveSessionHeader(null);
         this.resetChatStreamToWelcome();
       }
       await this.loadChatSessions();
@@ -2054,9 +2297,10 @@ const Studio = {
     const stream = document.getElementById("chat-stream");
     if (!stream) return;
 
-    const docScope = document.getElementById("chat-doc-scope")?.value || null;
+    const scopeSelect = document.getElementById("chat-doc-scope");
+    const docScope = scopeSelect?.value || null;
     const docScopeName = docScope
-      ? (document.getElementById("chat-doc-scope")?.selectedOptions?.[0]?.text?.replace(/^📄\s*/, '') || docScope)
+      ? (scopeSelect?.selectedOptions?.[0]?.text?.replace(/^📄\s*/, '') || docScope)
       : "🌐 All Documents (Global RAG)";
 
     // Append User Bubble with Document Scope indicator
@@ -2092,6 +2336,19 @@ const Studio = {
     stream.scrollTop = stream.scrollHeight;
 
     try {
+      // If user pre-set a custom title before sending the first message, materialize the session first
+      if (!this.state.activeChatSessionId && this.state.pendingSessionTitle) {
+        const preSess = await this.api("/api/chat/sessions", {
+          method: "POST",
+          body: {
+            document_id: docScope,
+            title: this.state.pendingSessionTitle,
+          },
+        });
+        this.state.activeChatSessionId = preSess.session.session_id;
+        this.state.pendingSessionTitle = null;
+      }
+
       const resp = await this.api("/api/chat/turn", {
         method: "POST",
         body: {
@@ -2103,8 +2360,9 @@ const Studio = {
       });
 
       this.state.activeChatSessionId = resp.session_id;
-      const activeTitle = document.getElementById("active-session-title");
-      if (activeTitle) activeTitle.innerText = resp.session_id.slice(0, 16) + "...";
+      if (resp.session) {
+        this.applyActiveSessionHeader(resp.session);
+      }
       await this.loadChatSessions();
 
       let citationsHtml = "";
@@ -2120,6 +2378,7 @@ const Studio = {
       }
 
       const cleanAnswer = this.stripDuplicateReferences(resp.answer, resp.citations);
+      const actualScopeLabel = resp.session?.scope_label || docScopeName;
       assistantDiv.innerHTML = `
         <div class="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white text-xs font-bold shrink-0">MD</div>
         <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 text-xs text-slate-200 space-y-2 flex-1 shadow-sm">
@@ -2129,7 +2388,7 @@ const Studio = {
             <span>Latency: <strong>${resp.latency_ms}ms</strong></span>
             <span>Tokens: <strong>${resp.token_usage?.total_tokens || 0}</strong></span>
             <span>Mode: <strong>${resp.mode}</strong></span>
-            <span>Scope: <strong class="text-indigo-400">${this.escapeHtml(docScopeName)}</strong></span>
+            <span>Scope: <strong class="text-indigo-400">${this.escapeHtml(actualScopeLabel)}</strong></span>
           </div>
         </div>
       `;

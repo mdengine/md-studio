@@ -172,21 +172,35 @@
 
             <div class="h-4 w-px bg-slate-800"></div>
 
-            <!-- Active Session Display Label -->
+            <!-- Active Session Display & Inline Title Editor -->
             <div class="flex items-center space-x-1.5 text-xs">
               <span class="text-slate-500 font-medium">Session:</span>
-              <span id="active-session-title" class="font-mono text-slate-200 bg-slate-950 px-2.5 py-1 rounded-md border border-slate-800/80 truncate max-w-[140px] text-[11px]">
-                New Session
-              </span>
+              <div id="active-session-title-view" class="flex items-center space-x-1">
+                <span id="active-session-title" onclick="Studio.startEditHeaderTitle()" class="font-medium text-slate-200 bg-slate-950 px-2.5 py-1 rounded-md border border-slate-800/80 truncate max-w-[200px] text-[11px] cursor-pointer hover:border-indigo-500/60 transition" title="Click to rename session title">
+                  New Conversation
+                </span>
+                <button id="btn-edit-session-title" onclick="Studio.startEditHeaderTitle()" class="text-slate-400 hover:text-indigo-300 hover:bg-slate-800 px-1.5 py-1 rounded-md text-[11px] transition border border-transparent hover:border-slate-700" title="Edit session title">
+                  ✏️
+                </button>
+              </div>
+              <div id="active-session-title-editor" class="hidden flex items-center space-x-1">
+                <input type="text" id="active-session-title-input" maxlength="120" onkeydown="if(event.key==='Enter'){event.preventDefault();Studio.saveHeaderTitle();}else if(event.key==='Escape'){Studio.cancelHeaderTitle();}" class="bg-slate-950 border border-indigo-500 text-slate-100 rounded-md px-2 py-1 text-[11px] w-44 focus:outline-none focus:ring-1 focus:ring-indigo-400" placeholder="Enter session title...">
+                <button onclick="Studio.saveHeaderTitle()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-semibold px-2 py-1 rounded-md transition" title="Save title">✓</button>
+                <button onclick="Studio.cancelHeaderTitle()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 text-[10px] px-2 py-1 rounded-md transition" title="Cancel">✕</button>
+              </div>
             </div>
           </div>
 
-          <!-- Middle: Document Scope Selector -->
+          <!-- Middle: Document Scope Selector (Locks after conversation starts) -->
           <div class="flex items-center space-x-1.5 text-xs">
             <span class="text-slate-400 text-[11px] font-medium">Scope:</span>
-            <select id="chat-doc-scope" class="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 max-w-[200px] truncate">
+            <select id="chat-doc-scope" onchange="Studio.onScopeChange(this.value)" class="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-indigo-500 max-w-[220px] truncate transition">
               <option value="">🌐 All Documents (Global RAG)</option>
             </select>
+            <span id="chat-scope-lock-badge" class="hidden inline-flex items-center space-x-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-950/70 text-amber-300 border border-amber-700/60 shrink-0" title="Scope is locked once chat starts. Click + New to use a different scope.">
+              <span>🔒</span>
+              <span>Locked</span>
+            </span>
           </div>
 
           <!-- Right Controls: Response Mode Pills & Clear Stream -->

@@ -16,7 +16,17 @@ jobs:
         python-version: ["3.11"]
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout MD Studio
+        uses: actions/checkout@v4
+        with:
+          path: md-studio
+
+      - name: Checkout Core Engine (md-generator @ feat-pipeline-execution)
+        uses: actions/checkout@v4
+        with:
+          repository: mdengine/md-generator
+          ref: feat-pipeline-execution
+          path: md-generator
 
       - uses: actions/setup-python@v5
         with:
@@ -26,6 +36,7 @@ jobs:
         run: |
           python -m pip install -U pip
           pip install -r md-studio/requirements.txt
+          pip install -e ./md-generator
 
       - name: Run P0 Security, OS Crash Lock & Cold-Start Gates
         run: |
@@ -39,11 +50,21 @@ jobs:
     name: Docker Non-Root Build & Linux Runtime Verification
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout MD Studio
+        uses: actions/checkout@v4
+        with:
+          path: md-studio
+
+      - name: Checkout Core Engine (md-generator @ feat-pipeline-execution)
+        uses: actions/checkout@v4
+        with:
+          repository: mdengine/md-generator
+          ref: feat-pipeline-execution
+          path: md-generator
 
       - name: Build Production Docker Image
         run: |
-          docker build -t enterprise-md-studio:ci -f md-studio/Dockerfile .
+          docker build --build-arg MD_GENERATOR_BRANCH=feat-pipeline-execution -t enterprise-md-studio:ci -f md-studio/Dockerfile .
 
       - name: Run Studio Test Suite Inside Linux Container
         run: |

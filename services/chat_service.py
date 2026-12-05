@@ -394,18 +394,122 @@ class ChatService:
             chunk_store=tenant_chunk_store,
         )
 
+    @staticmethod
+    def _normalize_doc_scope(document_id: Optional[str]) -> Optional[str]:
+        if document_id is None:
+            return None
+        clean = str(document_id).strip()
+        return clean if clean else None
+
+    def _generate_session_title(self, query: str, max_words: int = 7, max_chars: int = 60) -> str:
+        """Creates a friendly short session title from the starting words of the first query."""
+        redacted = self.redact_text(query or "").strip()
+        collapsed = re.sub(r"\s+", " ", redacted).strip()
+        if not collapsed:
+            return "New Conversation"
+        words = collapsed.split(" ")
+        picked: List[str] = []
+        total_len = 0
+        for w in words[:max_words]:
+            sep = 1 if picked else 0
+            if total_len + sep + len(w) > max_chars:
+                break
+            picked.append(w)
+            total_len += sep + len(w)
+        if not picked:
+            base = collapsed[: max_chars - 3].rstrip()
+            return f"{base}..." if len(collapsed) > len(base) else (base or "New Conversation")
+        title = " ".join(picked)
+        if len(words) > len(picked):
+            title = f"{title}..."
+        return title
+
+    def resolve_scope_label(
+        self,
+        document_id: Optional[str],
+        tenant_id: str,
+        fallback: Optional[str] = None,
+    ) -> str:
+        clean_id = self._normalize_doc_scope(document_id)
+        if not clean_id:
+            return "All Documents (Global RAG)"
+        doc = document_service.get_document(clean_id, tenant_id)
+        if doc is not None and getattr(doc, "filename", None):
+            return self.redact_text(str(doc.filename))
+        if fallback:
+            return self.redact_text(str(fallback))
+        return clean_id[:16]
+
+    @staticmethod
+    def is_scope_locked(sess: ChatSession) -> bool:
+        meta = getattr(sess, "metadata", {}) or {}
+        if meta.get("scope_locked"):
+            return True
+        return len(getattr(sess, "messages", []) or []) > 0
+
+    def get_session_scope(self, sess: ChatSession, tenant_id: str) -> Dict[str, Any]:
+        meta = getattr(sess, "metadata", {}) or {}
+        locked = self.is_scope_locked(sess)
+        doc_id = self._normalize_doc_scope(meta.get("scope_document_id"))
+        fallback_label = meta.get("scope_label")
+        label = self.resolve_scope_label(doc_id, tenant_id, fallback=fallback_label)
+        return {
+            "scope_document_id": doc_id,
+            "scope_label": label,
+            "scope_locked": locked,
+        }
+
+    def serialize_session(self, sess: ChatSession, tenant_id: str) -> Dict[str, Any]:
+        payload = sess.to_dict()
+        scope_info = self.get_session_scope(sess, tenant_id)
+        meta = dict(payload.get("metadata") or {})
+        raw_title = self.redact_text((getattr(sess, "title", None) or "").strip()) or "New Conversation"
+        payload["title"] = raw_title
+        payload["scope_document_id"] = scope_info["scope_document_id"]
+        payload["scope_label"] = scope_info["scope_label"]
+        payload["scope_locked"] = scope_info["scope_locked"]
+        payload["title_custom"] = bool(meta.get("title_custom", False))
+        payload["message_count"] = len(getattr(sess, "messages", []) or [])
+        return payload
+
     def _sanitize_persisted_session(
         self,
         session_id: str,
         tenant_id: str,
         enriched_resp: Optional[ChatResponse] = None,
+        lock_scope_doc_id: Optional[str] = None,
+        apply_lock: bool = False,
+        first_query: Optional[str] = None,
     ) -> None:
-        """Syncs enriched citations and redacts stored session messages on disk."""
+        """Syncs enriched citations, locks initial scope, sets auto-title, and redacts disk state."""
         try:
             sess = self.session_store.get_session(session_id, tenant_id)
             if not sess:
                 return
             changed = False
+            meta = dict(getattr(sess, "metadata", {}) or {})
+
+            if apply_lock and not meta.get("scope_locked"):
+                clean_doc = self._normalize_doc_scope(lock_scope_doc_id)
+                meta["scope_document_id"] = clean_doc
+                meta["scope_label"] = self.resolve_scope_label(clean_doc, tenant_id)
+                meta["scope_locked"] = True
+                sess.metadata = meta
+                changed = True
+
+            if (
+                first_query
+                and not meta.get("title_custom")
+                and (not getattr(sess, "title", "") or sess.title in ("New Conversation", "New Session"))
+            ):
+                sess.title = self._generate_session_title(first_query)
+                changed = True
+            elif getattr(sess, "title", None):
+                redacted_title = self.redact_text(sess.title)
+                if redacted_title != sess.title:
+                    sess.title = redacted_title
+                    changed = True
+
             if enriched_resp is not None and sess.messages:
                 for msg in reversed(sess.messages):
                     if getattr(msg, "turn_id", None) == enriched_resp.turn_id and msg.role == MessageRole.ASSISTANT:
@@ -443,19 +547,96 @@ class ChatService:
         session_id: Optional[str],
         tenant_id: str,
         user_id: str = "default_user",
+        document_id: Optional[str] = None,
+        title: Optional[str] = None,
     ) -> ChatSession:
-        return self.session_store.create_or_get_session(
+        sess = self.session_store.create_or_get_session(
             conversation_id=conversation_id,
             session_id=session_id,
             tenant_id=tenant_id,
             user_id=user_id,
         )
+        changed = False
+        meta = dict(getattr(sess, "metadata", {}) or {})
+        if not self.is_scope_locked(sess):
+            if document_id is not None or "scope_document_id" not in meta:
+                clean_doc = self._normalize_doc_scope(document_id)
+                meta["scope_document_id"] = clean_doc
+                meta["scope_label"] = self.resolve_scope_label(clean_doc, tenant_id)
+                meta.setdefault("scope_locked", False)
+                sess.metadata = meta
+                changed = True
+        if title and title.strip() and not meta.get("title_custom"):
+            sess.title = self.redact_text(title.strip())[:120]
+            meta["title_custom"] = True
+            sess.metadata = meta
+            changed = True
+        if changed:
+            self.session_store.update_session(sess)
+        return sess
+
+    def update_session_settings(
+        self,
+        session_id: str,
+        tenant_id: str,
+        title: Optional[str] = None,
+        update_title: bool = False,
+        document_id: Optional[str] = None,
+        update_scope: bool = False,
+    ) -> Optional[ChatSession]:
+        """Updates session title (anytime) or document scope (only before chat starts)."""
+        sess = self.session_store.get_session(session_id, tenant_id)
+        if not sess:
+            return None
+
+        meta = dict(getattr(sess, "metadata", {}) or {})
+        changed = False
+
+        if update_scope:
+            clean_new_doc = self._normalize_doc_scope(document_id)
+            if self.is_scope_locked(sess):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Session scope is locked after chat has started and cannot be modified.",
+                )
+            meta["scope_document_id"] = clean_new_doc
+            meta["scope_label"] = self.resolve_scope_label(clean_new_doc, tenant_id)
+            meta["scope_locked"] = False
+            sess.metadata = meta
+            changed = True
+
+        if update_title:
+            clean_title = self.redact_text((title or "").strip())
+            if not clean_title:
+                raise HTTPException(status_code=400, detail="Session title cannot be empty.")
+            sess.title = clean_title[:120]
+            meta["title_custom"] = True
+            sess.metadata = meta
+            changed = True
+
+        if changed:
+            self.session_store.update_session(sess)
+        return sess
 
     def list_sessions(self, tenant_id: str) -> List[ChatSession]:
         return self.session_store.list_sessions(tenant_id=tenant_id)
 
     def delete_session(self, session_id: str, tenant_id: str) -> bool:
         return self.session_store.delete_session(session_id=session_id, tenant_id=tenant_id)
+
+    def _resolve_existing_session(
+        self,
+        tenant_id: str,
+        session_id: Optional[str],
+        conversation_id: Optional[str],
+    ) -> Optional[ChatSession]:
+        if session_id:
+            found = self.session_store.get_session(session_id, tenant_id)
+            if found is not None:
+                return found
+        if conversation_id and hasattr(self.session_store, "get_session_by_conversation"):
+            return self.session_store.get_session_by_conversation(conversation_id, tenant_id)
+        return None
 
     def execute_turn(
         self,
@@ -466,16 +647,34 @@ class ChatService:
         document_id: Optional[str] = None,
         mode: str = "EXTRACTIVE",
         user_id: str = "default_user",
+        scope_explicitly_provided: bool = True,
     ) -> ChatResponse:
-        """Executes a multi-turn query with explicit provider error handling."""
+        """Executes a multi-turn query with locked session scope & explicit provider error handling."""
         exec_mode = ExecutionMode.EXTRACTIVE
         if mode.upper() == "LOCAL_LLM":
             exec_mode = ExecutionMode.LOCAL_LLM
         elif mode.upper() == "ENTERPRISE":
             exec_mode = ExecutionMode.ENTERPRISE
 
+        existing_sess = self._resolve_existing_session(tenant_id, session_id, conversation_id)
+        effective_doc_id = self._normalize_doc_scope(document_id)
+
+        if existing_sess is not None:
+            stored_doc_id = self._normalize_doc_scope(
+                (getattr(existing_sess, "metadata", {}) or {}).get("scope_document_id")
+            )
+            if self.is_scope_locked(existing_sess):
+                if scope_explicitly_provided and effective_doc_id != stored_doc_id:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Session scope is locked after chat has started and cannot be changed.",
+                    )
+                effective_doc_id = stored_doc_id
+            elif not scope_explicitly_provided and stored_doc_id is not None:
+                effective_doc_id = stored_doc_id
+
         mgr = self._get_chat_manager(tenant_id)
-        doc_ids = {document_id} if document_id and document_id.strip() else None
+        doc_ids = {effective_doc_id} if effective_doc_id else None
         request = ChatTurnRequest(
             query=query,
             session_id=session_id,
@@ -549,10 +748,19 @@ class ChatService:
                     meta_payload["token_count"] = chk_info.get("token_count", 0)
                     c.custom_metadata = _redact_structure(meta_payload, self.redact_text)
 
-            # Guarantee persisted session messages on disk retain enriched metadata with redacted strings
-            self._sanitize_persisted_session(resp.session_id, tenant_id, enriched_resp=resp)
+            # Guarantee persisted session messages on disk lock scope, auto-title, and redact PII
+            self._sanitize_persisted_session(
+                resp.session_id,
+                tenant_id,
+                enriched_resp=resp,
+                lock_scope_doc_id=effective_doc_id,
+                apply_lock=True,
+                first_query=query,
+            )
 
             return resp
+        except HTTPException:
+            raise
         except LocalLLMUnavailableError as e:
             safe_detail = self.redact_text(str(e))
             logger.warning("Local LLM unavailable for tenant '%s': %s", tenant_id, safe_detail)
