@@ -198,28 +198,40 @@ def test_concurrent_token_rotation_and_revocation():
 
 def test_secret_key_file_validation_and_permissions(tmp_path: Path):
     """Verifies STUDIO_SECRET_KEY_FILE handling, permissions check, and length rules."""
-    # Test missing file in production
-    missing_file = tmp_path / "non_existent_secret.key"
-    os.environ["STUDIO_SECRET_KEY_FILE"] = str(missing_file)
-    with pytest.raises(RuntimeError, match="does not exist"):
-        _resolve_secret_key(env="production")
+    try:
+        # Test missing file in production
+        missing_file = tmp_path / "non_existent_secret.key"
+        os.environ["STUDIO_SECRET_KEY_FILE"] = str(missing_file)
+        with pytest.raises(RuntimeError, match="does not exist"):
+            _resolve_secret_key(env="production")
 
-    # Test short secret in production
-    short_file = tmp_path / "short_secret.key"
-    short_file.write_text("short_key_123", encoding="utf-8")
-    os.environ["STUDIO_SECRET_KEY_FILE"] = str(short_file)
-    with pytest.raises(RuntimeError, match="too short"):
-        _resolve_secret_key(env="production")
+        # Test short secret in production (restrict mode to 0600 on POSIX so length check is reached)
+        short_file = tmp_path / "short_secret.key"
+        short_file.write_text("short_key_123", encoding="utf-8")
+        if os.name != "nt":
+            os.chmod(short_file, 0o600)
+        os.environ["STUDIO_SECRET_KEY_FILE"] = str(short_file)
+        with pytest.raises(RuntimeError, match="too short"):
+            _resolve_secret_key(env="production")
 
-    # Test valid secret in production
-    valid_file = tmp_path / "valid_secret.key"
-    strong_key = "a" * 32
-    valid_file.write_text(strong_key, encoding="utf-8")
-    os.environ["STUDIO_SECRET_KEY_FILE"] = str(valid_file)
-    assert _resolve_secret_key(env="production") == strong_key
+        # Test valid secret in production
+        valid_file = tmp_path / "valid_secret.key"
+        strong_key = "a" * 32
+        valid_file.write_text(strong_key, encoding="utf-8")
+        if os.name != "nt":
+            os.chmod(valid_file, 0o600)
+        os.environ["STUDIO_SECRET_KEY_FILE"] = str(valid_file)
+        assert _resolve_secret_key(env="production") == strong_key
 
-    # Clean up env
-    os.environ.pop("STUDIO_SECRET_KEY_FILE", None)
+        # Explicitly verify world-readable 0644 secret file is rejected on POSIX
+        if os.name != "nt":
+            os.chmod(valid_file, 0o644)
+            with pytest.raises(RuntimeError, match="insecure permissions"):
+                _resolve_secret_key(env="production")
+            os.chmod(valid_file, 0o600)
+    finally:
+        # Clean up env
+        os.environ.pop("STUDIO_SECRET_KEY_FILE", None)
 
 
 def test_token_redaction_guarantee():
